@@ -57,3 +57,16 @@ On Linux or macOS, `halo-host run` serves a drawn test screen, for working on th
 - No sound, clipboard or file transfer yet.
 - Some full-screen games show a black picture. Borderless window mode helps.
 - Ctrl+Alt+Del can't be sent.
+
+## The phone on the PC
+
+The phone can share its screen with a paired PC (Share this phone, then Start
+sharing). The desktop app shows it under Phone. The phone connects out to the
+helper with the same pinned certificate and token as everything else, so nothing
+listens on the phone. Only the desktop app on that PC can open the picture
+(`/v1/phone/view` answers this PC only), and frames are made only while it is open.
+
+Android asks before every share and shows a notification with a Stop button.
+Control is separate and off by default: it is an accessibility service
+(`ControlService.kt`) that the user switches on in Android's settings, and it
+acts only on input that arrives while the screen is shared.

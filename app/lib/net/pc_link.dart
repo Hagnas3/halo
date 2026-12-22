@@ -104,9 +104,15 @@ class PcLink {
   Future<List<Map<String, dynamic>>> espPorts() async => ((await _call(await _address(), 'GET', '/v1/esp/ports')) as List).cast();
   Future<void> espSetup(Map<String, dynamic> settings) async => _call(await _address(), 'POST', '/v1/esp/setup', settings, const Duration(seconds: 50));
 
-  Future<WebSocket> stream() async {
+  /// The address that answers now, first in a list of all known ones.
+  Future<List<String>> addresses() async {
     final a = await _address();
-    return WebSocket.connect('wss://$a:${pc.port}/v1/ws', headers: _auth, customClient: client, compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 6));
+    return [a, ...pc.addrs.where((x) => x != a)];
+  }
+
+  Future<WebSocket> stream(String path) async {
+    final a = await _address();
+    return WebSocket.connect('wss://$a:${pc.port}$path', headers: _auth, customClient: client, compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 6));
   }
 
   /// Sends Wake-on-LAN straight from this device. It only helps at home, and

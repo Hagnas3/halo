@@ -1,13 +1,18 @@
 package app.halo.halo
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -16,10 +21,12 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.concurrent.thread
 
-/** Installs updates that the app has downloaded and checked. */
+/** Installs updates that the app has checked, and starts sharing the screen. */
 class MainActivity : FlutterActivity() {
     private val action = "app.halo.halo.INSTALL_RESULT"
     private var channel: MethodChannel? = null
+    private var share: MethodChannel? = null
+    private var target: Bundle? = null // the PC to share with, while Android asks
 
     private val results = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -41,6 +48,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel(flutterEngine)
         ContextCompat.registerReceiver(this, results, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "halo/update").apply {
             setMethodCallHandler { call, result ->
@@ -65,7 +73,79 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun shareChannel(engine: FlutterEngine) {
+        share = MethodChannel(engine.dartExecutor.binaryMessenger, "halo/share").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "state" -> result.success(ShareService.state())
+                    "start" -> {
+                        target = Bundle().apply {
+                            putStringArray("addrs", call.argument<List<String>>("addrs")!!.toTypedArray())
+                            putInt("port", call.argument<Int>("port")!!)
+                            putString("fingerprint", call.argument("fingerprint"))
+                            putString("token", call.argument("token"))
+                            putString("name", call.argument("name"))
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
+                        } else {
+                            askForScreen()
+                        }
+                        result.success(null)
+                    }
+                    "stop" -> {
+                        stopService(Intent(this@MainActivity, ShareService::class.java))
+                        result.success(null)
+                    }
+                    "allowControl" -> {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        result.success(null)
+                    }
+                    "appInfo" -> {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        ShareService.onChange = { runOnUiThread { share?.invokeMethod("state", ShareService.state()) } }
+    }
+
+    private fun askForScreen() {
+        val m = getSystemService(MediaProjectionManager::class.java)
+        // Halo shows the whole phone, so skip Android's "single app" choice.
+        val ask = if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else m.createScreenCaptureIntent()
+        @Suppress("DEPRECATION")
+        startActivityForResult(ask, ASK_SCREEN)
+    }
+
+    // Sharing works without the notification too, so the answer doesn't matter.
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == ASK_NOTIFY && target != null) askForScreen()
+    }
+
+    @Deprecated("FlutterActivity has no newer way")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(code, result, data)
+        if (code != ASK_SCREEN) return
+        val pc = target ?: return
+        target = null
+        if (result != RESULT_OK || data == null) return
+        ContextCompat.startForegroundService(this, Intent(this, ShareService::class.java).putExtras(pc).putExtra("consent", data))
+    }
+
+    private companion object {
+        const val ASK_SCREEN = 7301
+        const val ASK_NOTIFY = 7302
+    }
+
     override fun onDestroy() {
+        ShareService.onChange = null
+        share?.setMethodCallHandler(null)
+        share = null
         unregisterReceiver(results)
         channel?.setMethodCallHandler(null)
         channel = null

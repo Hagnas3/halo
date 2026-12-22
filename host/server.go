@@ -76,6 +76,7 @@ type Server struct {
 	screen  Screen
 	viewers atomic.Int32
 	started time.Time
+	phone   phoneRelay
 }
 
 func newServer(cfg *Config, s Screen) *Server {
@@ -92,6 +93,8 @@ func (s *Server) handler() http.Handler {
 		defer s.mu.Unlock()
 		reply(w, map[string]string{"code": s.cfg.pairing()})
 	})
+	mux.HandleFunc("GET /v1/phone", s.phone.servePhone)
+	mux.HandleFunc("GET /v1/phone/view", s.phone.serveViewer)
 	mux.HandleFunc("GET /v1/esp/ports", s.espPorts)
 	mux.HandleFunc("POST /v1/esp/setup", s.espSetup)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +173,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	esp := s.cfg.Esp.Ready
 	s.mu.Unlock()
 	reply(w, map[string]any{
-		"name": name, "version": version, "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
+		"name": name, "version": version, "phone": s.phone.sharing(), "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
 		"monitors": len(s.screen.Monitors()), "esp": esp,
 		"uptime": int(time.Since(s.started).Seconds()),
 	})

@@ -70,7 +70,11 @@ func start(t *testing.T) (*fake, *Config, *httptest.Server) {
 }
 
 func dial(t *testing.T, cfg *Config, ts *httptest.Server) *websocket.Conn {
-	c, _, err := websocket.Dial(context.Background(), ts.URL+"/v1/ws", &websocket.DialOptions{
+	return dialPath(t, cfg, ts, "/v1/ws")
+}
+
+func dialPath(t *testing.T, cfg *Config, ts *httptest.Server, path string) *websocket.Conn {
+	c, _, err := websocket.Dial(context.Background(), ts.URL+path, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + cfg.Token}}})
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +104,62 @@ func say(t *testing.T, c *websocket.Conn, s string) {
 	}
 }
 
+func expect(t *testing.T, c *websocket.Conn, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, b, err := c.Read(ctx)
+	if err != nil || string(b) != want {
+		t.Fatalf("got %q (%v), want %q", b, err, want)
+	}
+}
+
+func TestPhoneRelay(t *testing.T) {
+	_, cfg, ts := start(t)
+	r, _ := http.NewRequest("GET", ts.URL+"/v1/phone/view", nil)
+	r.Header.Set("Authorization", "Bearer "+cfg.Token)
+	if res, err := http.DefaultClient.Do(r); err != nil || res.StatusCode != 409 {
+		t.Fatal("viewing without a phone should fail", res, err)
+	}
+	phone := dialPath(t, cfg, ts, "/v1/phone?name=Pixel")
+	expect(t, phone, `{"on":false,"t":"watch"}`)
+	say(t, phone, `{"t":"info","w":10,"h":20}`)
+	time.Sleep(50 * time.Millisecond)
+
+	viewer := dialPath(t, cfg, ts, "/v1/phone/view")
+	expect(t, viewer, `{"t":"info","w":10,"h":20}`)
+	expect(t, phone, `{"on":true,"t":"watch"}`)
+	phone.Write(context.Background(), websocket.MessageBinary, []byte("frame"))
+	expect(t, viewer, "frame")
+	say(t, viewer, `{"t":"ack","seq":1}`)
+	expect(t, phone, `{"t":"ack","seq":1}`)
+	viewer.CloseNow()
+	expect(t, phone, `{"on":false,"t":"watch"}`)
+
+	viewer = dialPath(t, cfg, ts, "/v1/phone/view")
+	expect(t, viewer, `{"t":"info","w":10,"h":20}`)
+	phone.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, _, err := viewer.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatal("the viewer should close when the phone leaves", err)
+	}
+}
+
+func TestOnlyThisPcCanViewThePhone(t *testing.T) {
+	var relay phoneRelay
+	r := httptest.NewRequest("GET", "/v1/phone/view", nil)
+	r.RemoteAddr = "192.168.1.20:5000"
+	w := httptest.NewRecorder()
+	relay.serveViewer(w, r)
+	if w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+}
+
 func TestEveryRouteNeedsTheToken(t *testing.T) {
 	_, _, ts := start(t)
-	for _, p := range []string{"/v1/status", "/v1/ws", "/v1/esp/ports"} {
+	for _, p := range []string{"/v1/status", "/v1/ws", "/v1/esp/ports", "/v1/phone", "/v1/phone/view"} {
 		for _, h := range []string{"", "Bearer ", "Bearer wrong"} {
 			r, _ := http.NewRequest("GET", ts.URL+p, nil)
 			r.Header.Set("Authorization", h)
