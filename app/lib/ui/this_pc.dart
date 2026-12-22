@@ -152,7 +152,7 @@ class EspSetup extends StatefulWidget {
 }
 
 class _EspSetupState extends State<EspSetup> {
-  final _ssid = TextEditingController(), _pass = TextEditingController(), _pin = TextEditingController(text: '26');
+  final _ssid = TextEditingController(), _pass = TextEditingController(), _pin = TextEditingController(text: '4');
   List<Map<String, dynamic>> _ports = [];
   String? _port, _error;
   bool _button = false, _busy = false;
@@ -238,7 +238,7 @@ class _EspSetupState extends State<EspSetup> {
           duration: kQuick,
           curve: kEase,
           alignment: Alignment.topLeft,
-          child: _button ? Padding(padding: const EdgeInsets.only(top: 14), child: Field('ESP32 pin (GPIO number)', controller: _pin, number: true)) : const SizedBox(width: double.infinity),
+          child: _button ? Padding(padding: const EdgeInsets.only(top: 14), child: Field('ESP32 pin number (for D4, enter 4)', controller: _pin, number: true)) : const SizedBox(width: double.infinity),
         ),
         const SizedBox(height: 24),
         if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),

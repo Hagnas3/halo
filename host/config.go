@@ -147,16 +147,15 @@ func network() (addrs, macs []string) {
 			continue
 		}
 		as, _ := i.Addrs()
-		found := false
 		for _, a := range as {
 			n, ok := a.(*net.IPNet)
 			if !ok || n.IP.To4() == nil || n.IP.IsLinkLocalUnicast() {
 				continue
 			}
 			addrs = append(addrs, n.IP.String())
-			found = true
 		}
-		if found && len(i.HardwareAddr) == 6 {
+		// A cable without an address yet can still wake the PC, so keep its MAC.
+		if len(i.HardwareAddr) == 6 {
 			macs = append(macs, i.HardwareAddr.String())
 		}
 	}
