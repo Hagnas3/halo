@@ -1,6 +1,7 @@
 # Builds Halo on Windows. Needs Flutter, plus Visual Studio with "Desktop
-# development with C++" for the PC app and the Android SDK for the phone app.
+# development with C++". Add -Apk to build the phone app too (Android SDK).
 #   powershell -ExecutionPolicy Bypass -File build.ps1
+param([switch]$Apk)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root 'dist'
@@ -21,7 +22,9 @@ try {
   New-Item -ItemType Directory -Force $pc | Out-Null
   Copy-Item -Recurse -Force 'build\windows\x64\runner\Release\*' $pc
   Copy-Item -Force "$out\halo-host.exe" $pc
-  Run flutter @('build', 'apk', '--release')
-  Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' "$out\Halo.apk"
+  if ($Apk) {
+    Run flutter @('build', 'apk', '--release')
+    Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' "$out\Halo.apk"
+  }
 } finally { Pop-Location }
-Write-Host "Done. Open '$pc\halo.exe' on this PC and install '$out\Halo.apk' on your phone."
+Write-Host "Done. Open '$pc\halo.exe' on this PC."

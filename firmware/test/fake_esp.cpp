@@ -7,7 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <iostream>
-#include "../src/protocol.h"
+#include "../halo/protocol.h"
 static std::string hm(const std::string &k, const std::string &m) {
   unsigned char d[32]; unsigned n; char h[65];
   HMAC(EVP_sha256(), k.data(), k.size(), (const unsigned char *)m.data(), m.size(), d, &n);

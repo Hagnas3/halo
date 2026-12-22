@@ -16,6 +16,35 @@ typedef std::string (*HmacFn)(const std::string &key, const std::string &message
 
 const int64_t kWindow = 90;  // seconds a command stays valid
 
+typedef void (*Sha256Fn)(const uint8_t *data, size_t len, uint8_t out[32]);
+
+// HMAC-SHA256 as lowercase hex. It is written out here because the ESP32
+// libraries renamed theirs between versions.
+template <Sha256Fn sha256>
+std::string hexHmac(const std::string &key, const std::string &msg) {
+  uint8_t block[64] = {0}, digest[32];
+  if (key.size() > 64)
+    sha256((const uint8_t *)key.data(), key.size(), block);
+  else
+    for (size_t i = 0; i < key.size(); i++) block[i] = key[i];
+  std::string inner, outer;
+  for (uint8_t b : block) {
+    inner += (char)(b ^ 0x36);
+    outer += (char)(b ^ 0x5c);
+  }
+  inner += msg;
+  sha256((const uint8_t *)inner.data(), inner.size(), digest);
+  outer.append((const char *)digest, 32);
+  sha256((const uint8_t *)outer.data(), outer.size(), digest);
+  static const char *digits = "0123456789abcdef";
+  std::string out;
+  for (uint8_t b : digest) {
+    out += digits[b >> 4];
+    out += digits[b & 15];
+  }
+  return out;
+}
+
 inline bool sameText(const std::string &a, const std::string &b) {
   if (a.size() != b.size()) return false;
   unsigned char diff = 0;

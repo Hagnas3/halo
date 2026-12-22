@@ -15,17 +15,8 @@
 
 #include "protocol.h"
 
-static std::string hexHmac(const std::string &key, const std::string &msg) {
-  uint8_t mac[32];
-  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t *)key.data(), key.size(),
-                  (const uint8_t *)msg.data(), msg.size(), mac);
-  static const char *digits = "0123456789abcdef";
-  std::string out;
-  for (uint8_t b : mac) {
-    out += digits[b >> 4];
-    out += digits[b & 15];
-  }
-  return out;
+static void sha256(const uint8_t *data, size_t len, uint8_t out[32]) {
+  mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), data, len, out);
 }
 
 struct Settings {
@@ -39,8 +30,8 @@ static Settings cfg;
 static Preferences prefs;
 static WiFiClientSecure net;
 static PubSubClient mqtt(net);
-static halo::Gate gate(hexHmac);
-static String cmdTopic, stateTopic, line;
+static halo::Gate gate(halo::hexHmac<sha256>);
+static String cmdTopic, stateTopic;
 static uint32_t nextConnect = 0, nextState = 0;
 
 static bool clockReady() { return time(nullptr) > 1700000000; }
@@ -161,9 +152,9 @@ static void onMessage(char *, uint8_t *data, unsigned int len) {
   publishState(ok ? "done" : "fail", c.nonce);
 }
 
-static void readUsb() {
-  while (Serial.available()) {
-    char ch = Serial.read();
+static void readUsb(Stream &usb, String &line) {
+  while (usb.available()) {
+    char ch = usb.read();
     if (ch != '\n') {
       if (line.length() < 1024) line += ch;
       continue;
@@ -187,7 +178,7 @@ static void readUsb() {
     n.host = colon > 0 ? broker.substring(0, colon) : broker;
     n.port = colon > 0 ? broker.substring(colon + 1).toInt() : 8883;
     if (n.method == "button" && (n.pin < 0 || !digitalPinCanOutput(n.pin))) {
-      Serial.println("HALO ERR that pin can't be used as an output");
+      usb.println("HALO ERR that pin can't be used as an output");
       continue;
     }
     mqtt.disconnect();
@@ -197,19 +188,24 @@ static void readUsb() {
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < 25000) delay(100);
     if (WiFi.status() != WL_CONNECTED) {
-      Serial.println("HALO ERR couldn't join that Wi-Fi network (it must be 2.4 GHz)");
+      usb.println("HALO ERR couldn't join that Wi-Fi network (it must be 2.4 GHz)");
       loadSettings();
       if (cfg.ready()) applySettings();
       continue;
     }
     saveSettings();
-    Serial.println("HALO OK");
+    usb.println("HALO OK");
   }
 }
 
 void setup() {
   Serial.setRxBufferSize(1024);
   Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+  // Boards with two USB sockets: accept settings on either one.
+  Serial0.setRxBufferSize(1024);
+  Serial0.begin(115200);
+#endif
   // Commands are signed and state is signed, so the broker is not trusted with
   // anything. That is why its certificate isn't checked here.
   net.setInsecure();
@@ -222,7 +218,12 @@ void setup() {
 }
 
 void loop() {
-  readUsb();
+  static String usbLine;
+  readUsb(Serial, usbLine);
+#if ARDUINO_USB_CDC_ON_BOOT
+  static String uartLine;
+  readUsb(Serial0, uartLine);
+#endif
   if (cfg.ready() && WiFi.status() == WL_CONNECTED) {
     if (mqtt.connected()) {
       mqtt.loop();

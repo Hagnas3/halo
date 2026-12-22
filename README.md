@@ -4,14 +4,16 @@ A personal app for phone and desktop. Its first section turns your PC on and con
 
 - `app/` Flutter app (Android, iOS, Windows, macOS, Linux). Add a section in `app/lib/sections.dart`.
 - `host/` Go helper that runs on the Windows PC: screen, mouse, keyboard and power.
-- `firmware/` ESP32 power switch (PlatformIO).
+- `firmware/` ESP32 power switch (Arduino).
 
 ## Set up
 
-1. **Build.** On the PC, run `powershell -ExecutionPolicy Bypass -File build.ps1`. Results go to `dist/`. Flutter must be 3.47 or newer (`flutter upgrade`).
+1. **Build.** On the PC, run `powershell -ExecutionPolicy Bypass -File build.ps1` (add `-Apk` for the phone app). Results go to `dist/`. Flutter must be 3.47 or newer (`flutter upgrade`).
 2. **PC.** Open `dist/Halo for Windows/halo.exe`, choose **Set up this PC** and allow the Windows prompt.
-3. **ESP32.** In `firmware/`, run `pio run -e esp32 -t upload` (or `esp32s3`, `esp32c3`). Then choose **Set up the ESP32** in Halo on the PC.
+3. **ESP32.** Put the firmware on it once: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, and flash the `Halo-esp32*.bin` file for your chip at address `0x0`. To build it yourself, open `firmware/halo/halo.ino` in Arduino with the ESP32 core 4 and the libraries PubSubClient and ArduinoJson. Then choose **Set up the ESP32** in Halo on the PC.
 4. **Phone.** Install `dist/Halo.apk` and scan the code. Pair after the ESP32 step, because the code carries its key.
+
+The Android app is signed with the debug key of the computer that built it. To update over an earlier install, build with the same `~/.android/debug.keystore`.
 
 ## Turning the PC on
 

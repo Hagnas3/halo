@@ -1,7 +1,9 @@
 // g++ -std=c++17 test/protocol_test.cpp -lcrypto -o /tmp/t && /tmp/t
 #include <openssl/hmac.h>
+#include <openssl/sha.h>
 #include <stdio.h>
-#include "../src/protocol.h"
+#include "../halo/protocol.h"
+static void sha(const uint8_t *d, size_t n, uint8_t out[32]) { SHA256(d, n, out); }
 static std::string hm(const std::string &k, const std::string &m) {
   unsigned char d[32]; unsigned n; char h[65];
   HMAC(EVP_sha256(), k.data(), k.size(), (const unsigned char *)m.data(), m.size(), d, &n);
@@ -33,6 +35,8 @@ int main() {
   CHECK(accepted == 31);
   CHECK(!g.open(good, t).ok);
   CHECK(g.open(sign("k", "cmd|ping|1800000200|later-nonce"), t + 200).ok);
+  // The firmware's own HMAC agrees with OpenSSL for short, block-size and long keys.
+  for (size_t n : {1, 63, 64, 65, 200}) CHECK(halo::hexHmac<sha>(std::string(n, 'q'), "message") == hm(std::string(n, 'q'), "message"));
   uint8_t p[102];
   CHECK(halo::magicPacket("a1:b2:c3:d4:e5:f6", p) && p[5] == 0xFF && p[6] == 0xA1 && p[101] == 0xF6);
   CHECK(!halo::magicPacket("a1:b2:c3:d4:e5:zz", p)); CHECK(!halo::magicPacket("", p));
