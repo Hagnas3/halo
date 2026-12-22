@@ -220,3 +220,45 @@ class Field extends StatelessWidget {
     ]);
   }
 }
+
+/// Asks before something that can't be undone with a tap. True means yes.
+Future<bool> confirm(BuildContext context, {required String title, required String text, required String yes, required String no}) async =>
+    await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: no,
+      barrierColor: Colors.black.withValues(alpha: .55),
+      transitionDuration: const Duration(milliseconds: 280),
+      transitionBuilder: (c, a, _, w) {
+        final e = CurvedAnimation(parent: a, curve: kEase, reverseCurve: Curves.easeIn);
+        return FadeTransition(opacity: e, child: ScaleTransition(scale: Tween(begin: stillMotion(c) ? 1.0 : .95, end: 1.0).animate(e), child: w));
+      },
+      pageBuilder: (context, _, _) => SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Material(
+                color: Tone.of(context).raised,
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: Type.title(context)),
+                    const SizedBox(height: 8),
+                    Text(text, style: Type.note(context)),
+                    const SizedBox(height: 24),
+                    Wrap(spacing: 12, runSpacing: 12, children: [
+                      HaloButton(yes, primary: true, onTap: () => Navigator.of(context).pop(true)),
+                      HaloButton(no, onTap: () => Navigator.of(context).pop(false)),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ) ??
+    false;

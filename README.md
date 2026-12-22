@@ -9,8 +9,8 @@ A personal app for phone and desktop. Its first section turns your PC on and con
 ## Set up
 
 1. **Build.** On the PC, run `powershell -ExecutionPolicy Bypass -File build.ps1` (add `-Apk` for the phone app). Results go to `dist/`. Flutter must be 3.47 or newer (`flutter upgrade`).
-2. **PC.** Open `dist/Halo for Windows/halo.exe`, choose **Set up this PC** and allow the Windows prompt.
-3. **ESP32.** Put the firmware on it once: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, and flash the `Halo-esp32*.bin` file for your chip at address `0x0`. To build it yourself, open `firmware/halo/halo.ino` in Arduino with the ESP32 core 4 (Espressif) and the libraries PubSubClient and ArduinoJson. **Arduino Nano ESP32:** don't use that page or a full image, because the board has its own bootloader. Upload `halo.ino` from Arduino with the board set to "Arduino Nano ESP32" instead (`arduino-cli upload --fqbn esp32:esp32:nano_nora`). Then choose **Set up the ESP32** in Halo on the PC.
+2. **PC.** Open `dist/Halo for Windows/halo.exe`, open Settings with the gear, choose **Set up** and allow the Windows prompt.
+3. **ESP32.** Put the firmware on it once: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, and flash the `Halo-esp32*.bin` file for your chip at address `0x0`. To build it yourself, open `firmware/halo/halo.ino` in Arduino with the ESP32 core 4 (Espressif) and the libraries PubSubClient and ArduinoJson. **Arduino Nano ESP32:** don't use that page or a full image, because the board has its own bootloader. Upload `halo.ino` from Arduino with the board set to "Arduino Nano ESP32" instead (`arduino-cli upload --fqbn esp32:esp32:nano_nora`). Then choose **Turning on** in Halo's Settings on the PC.
 4. **Phone.** Install `dist/Halo.apk` and scan the code. Pair after the ESP32 step, because the code carries its key.
 
 The Android app is signed with the debug key of the computer that built it. To update over an earlier install, build with the same `~/.android/debug.keystore`.
@@ -20,6 +20,7 @@ The Android app is signed with the debug key of the computer that built it. To u
 1. Raise the version in `app/pubspec.yaml` (both numbers), `app/lib/version.dart` and `host/version.go`.
 2. Build the APK with the same signing key as before, or phones will refuse it.
 3. Run `./publish.sh`. It puts the APK and its checksum on the `updates` branch, where **Settings > Check for updates** finds them. That branch only ever holds the newest version.
+4. Push to `main`. GitHub tests and builds the Windows app and puts it on the `updates-windows` branch, where the desktop app finds it the same way.
 
 ## Turning the PC on
 
@@ -40,6 +41,7 @@ Turning on works anywhere: phone and ESP32 meet at an MQTT broker (`broker.hivem
 - The phone pins the helper's certificate and sends a 256-bit token. All traffic is encrypted.
 - ESP32 commands are signed, expire after 90 seconds and run once. The broker can see when a command is sent, but can't forge one.
 - The firewall rule accepts only the local network and Tailscale addresses.
+- Updates come from this project over HTTPS. Android also checks the signing key. Windows has no such check, so whoever can push to this project can change what runs on your PC: protect the GitHub account with two-factor sign-in.
 - The helper runs as SYSTEM, which Windows requires for showing the sign-in screen.
 
 ## Tests

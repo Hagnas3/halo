@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'host.dart';
 import 'net/pairing.dart';
 import 'net/pc_link.dart';
 import 'net/switch_link.dart';
@@ -17,7 +18,10 @@ class Store extends ChangeNotifier {
   Store(this._file);
   final File _file;
   final pcs = <Pc>[];
-  late final updater = Updater();
+  final updater = Updater();
+
+  /// The helper on this same computer. Null on phones.
+  final HostModel? host = HostModel.isHost ? HostModel() : null;
 
   static Future<Store> open() async {
     final dir = Platform.environment['HALO_APP_DATA'] ?? (await getApplicationSupportDirectory()).path;
@@ -78,6 +82,7 @@ class Store extends ChangeNotifier {
       p.dispose();
     }
     updater.dispose();
+    host?.dispose();
     super.dispose();
   }
 }

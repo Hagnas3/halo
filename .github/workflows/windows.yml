@@ -1,0 +1,57 @@
+# Tests and builds the Windows app. When the version is new, it replaces the
+# "updates-windows" branch, which the desktop app updates itself from.
+name: Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: host/go.mod
+          cache-dependency-path: host/go.sum
+      - name: Test and build the helper
+        working-directory: host
+        run: |
+          go vet ./...
+          go test ./...
+          go build -trimpath -ldflags "-s -w" -o halo-host.exe .
+      - name: Get Flutter
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 -b 3.50.4 https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Test and build the app
+        working-directory: app
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter test
+          flutter build windows --release
+      - name: Publish a new version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n "s/^const appVersion = '\(.*\)';.*/\1/p" app/lib/version.dart | tr -d '\r')
+          url="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          live=$(git show "$(git ls-remote "$url" updates-windows | cut -f1)":latest.json 2>/dev/null || curl -fsS "https://raw.githubusercontent.com/${{ github.repository }}/updates-windows/latest.json" || true)
+          if echo "$live" | grep -q "\"version\": \"$version\""; then echo "$version is already published"; exit 0; fi
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          cp host/halo-host.exe app/build/windows/x64/runner/Release/
+          (cd app/build/windows/x64/runner/Release && 7z a -bso0 "$(cygpath -w "$out")\\Halo-Windows.zip" .)
+          cd "$out"
+          printf '{"version": "%s", "sha256": "%s", "size": %s}\n' "$version" "$(sha256sum Halo-Windows.zip | cut -d' ' -f1)" "$(stat -c %s Halo-Windows.zip)" > latest.json
+          git init -q -b updates-windows
+          git add Halo-Windows.zip latest.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Halo $version for Windows"
+          git push -q --force "$url" updates-windows
+          echo "Published $version"

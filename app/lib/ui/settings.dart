@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../motion.dart';
 import '../net/updater.dart';
+import '../shell.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../version.dart';
-import 'computer.dart';
+import 'pc_list.dart';
+import 'this_pc.dart';
 
 class SettingsView extends StatelessWidget {
   const SettingsView(this.store, {super.key});
@@ -16,11 +18,25 @@ class SettingsView extends StatelessWidget {
         listenable: store,
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('Settings', style: Type.state(context)),
-          const SizedBox(height: 28),
-          if (Updater.supported) UpdatePanel(store.updater) else Text('Halo $appVersion', style: Type.note(context)),
-          for (final pc in store.pcs) ...[const SizedBox(height: 40), _PcSettings(store, pc, key: ObjectKey(pc))],
+          const SizedBox(height: 32),
+          if (Updater.supported) UpdatePanel(store.updater) else Text('Version $appVersion', style: Type.note(context)),
+          const SizedBox(height: 40),
+          if (store.host case final h?) HostSettings(h) else ..._pcs(context),
         ]),
       );
+
+  List<Widget> _pcs(BuildContext context) => [
+        Text('Paired PCs', style: Type.title(context)),
+        const SizedBox(height: 14),
+        if (store.pcs.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('None yet.', style: Type.note(context))),
+        for (final pc in store.pcs)
+          Padding(
+            key: ObjectKey(pc),
+            padding: const EdgeInsets.only(bottom: 14),
+            child: OpenCard(lit: pc.state == PcState.on, title: pc.info.name, note: 'Address and removal', page: () => _PcSettings(store, pc)),
+          ),
+        PairButton(store),
+      ];
 }
 
 class UpdatePanel extends StatelessWidget {
@@ -38,7 +54,7 @@ class UpdatePanel extends StatelessWidget {
             UpdateState.current => ('Version $appVersion is the newest.', 'Check again'),
             UpdateState.available => ('Version $v is ready. You have $appVersion.', 'Update'),
             UpdateState.downloading => ('Downloading version $v, ${(u.progress * 100).round()}%', 'Downloading'),
-            UpdateState.installing => ('Installing version $v. Halo closes when it\'s done.', 'Installing'),
+            UpdateState.installing => ('Installing version $v. Halo closes for a moment.', 'Installing'),
           };
           final ready = u.state == UpdateState.available;
           final busy = u.state == UpdateState.checking || u.state == UpdateState.downloading || u.state == UpdateState.installing;
@@ -66,7 +82,7 @@ class UpdatePanel extends StatelessWidget {
 }
 
 class _PcSettings extends StatefulWidget {
-  const _PcSettings(this.store, this.pc, {super.key});
+  const _PcSettings(this.store, this.pc);
   final Store store;
   final Pc pc;
 
@@ -81,6 +97,13 @@ class _PcSettingsState extends State<_PcSettings> {
   void dispose() {
     _addr.dispose();
     super.dispose();
+  }
+
+  Future<void> _remove() async {
+    final name = widget.pc.info.name, nav = Navigator.of(context);
+    if (!await confirm(context, title: 'Remove $name?', text: 'This phone can\'t turn it on or control it until you scan its code again.', yes: 'Remove', no: 'Keep')) return;
+    nav.pop();
+    await widget.store.remove(widget.pc);
   }
 
   @override
@@ -98,7 +121,7 @@ class _PcSettingsState extends State<_PcSettings> {
             widget.pc.addAddress(a);
             _addr.clear();
           }),
-          ConfirmButton('Remove this PC', onTap: () => widget.store.remove(widget.pc)),
+          HaloButton('Remove this PC', onTap: _remove),
         ]),
       ]);
 }

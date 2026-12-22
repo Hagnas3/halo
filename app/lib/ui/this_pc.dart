@@ -1,141 +1,80 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../host.dart';
 import '../motion.dart';
-import '../net/pairing.dart';
 import '../net/pc_link.dart';
-import '../net/updater.dart';
+import '../shell.dart';
 import '../theme.dart';
-import '../version.dart';
 
-/// Connects to the helper on this same PC, using its own settings file.
-Future<({PcLink link, bool old})?> localHelper() async {
-  try {
-    final dir = Platform.environment['HALO_DATA'] ?? '${Platform.environment['ProgramData']}\\Halo';
-    final j = jsonDecode(await File('$dir${Platform.pathSeparator}config.json').readAsString());
-    final pem = (j['cert'] as String).split('\n').where((l) => !l.startsWith('---')).join();
-    final link = PcLink(Pairing(id: j['id'], name: Platform.localHostname, addrs: ['127.0.0.1'], port: j['port'], fingerprint: sha256.convert(base64.decode(pem)).toString(), token: j['token'], macs: []));
-    final status = await link.status();
-    if (status != null) return (link: link, old: isNewer(appVersion, '${status['version']}'));
-    link.close();
-  } catch (_) {}
-  return null;
-}
-
-enum _Page { phone, power }
-
-/// What Halo shows on the PC being controlled: the code for the phone, and the
-/// set-up of the ESP32.
-class ThisPcView extends StatefulWidget {
-  const ThisPcView({super.key});
+/// The desktop app's part of Settings: the background helper, pairing a phone,
+/// and how this PC gets turned on.
+class HostSettings extends StatelessWidget {
+  const HostSettings(this.host, {super.key});
+  final HostModel host;
 
   @override
-  State<ThisPcView> createState() => _ThisPcViewState();
-}
-
-class _ThisPcViewState extends State<ThisPcView> {
-  PcLink? _link;
-  String? _code, _error;
-  bool _checked = false, _old = false, _installing = false, _copied = false;
-  _Page _page = _Page.phone;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _link?.close();
-    super.dispose();
-  }
-
-  Future<bool> _load() async {
-    final found = await localHelper(), l = found?.link;
-    final code = await l?.pairingCode();
-    if (!mounted) {
-      l?.close();
-      return false;
-    }
-    _link?.close();
-    setState(() {
-      _link = l;
-      _old = found?.old ?? false;
-      _code = code;
-      _checked = true;
-    });
-    return l != null && !_old;
-  }
-
-  Future<void> _install() async {
-    setState(() {
-      _installing = true;
-      _error = null;
-    });
-    final exe = File('${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}halo-host.exe');
-    var ok = false;
-    try {
-      await Process.run(exe.path, ['install']);
-      for (var i = 0; i < 30 && !ok && mounted; i++) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-        ok = await _load(); // the old helper still answers for a moment
-      }
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      _installing = false;
-      if (!ok) _error = 'That didn\'t finish. Allow the Windows permission prompt, then try again.';
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => SoftSwitch(
-        alignment: Alignment.center,
-        child: !_checked
-            ? const SizedBox(key: ValueKey('wait'), height: 200)
-            : switch (_page) {
-                _Page.power => EspSetup(_link!, key: const ValueKey('power'), onDone: () {
-                    setState(() => _page = _Page.phone);
-                    _load();
-                  }),
-                _Page.phone => _link == null ? _start(context) : _phone(context),
-              },
-      );
-
-  Widget _start(BuildContext context) => Column(key: const ValueKey('start'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        MorphText('Control this PC from your phone', style: Type.state(context)),
-        const SizedBox(height: 12),
-        Text('Halo runs quietly in the background, so your phone can reach this PC even at the sign-in screen. Windows will ask for permission once.', style: Type.note(context).copyWith(fontSize: 16)),
-        const SizedBox(height: 28),
-        HaloButton(_installing ? 'Setting up' : 'Set up this PC', primary: true, busy: _installing, onTap: _install),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
-      ]);
-
-  Widget _phone(BuildContext context) => Column(key: const ValueKey('phone'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        AnimatedSize(
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: host,
+        builder: (context, _) => AnimatedSize(
           duration: kCalm,
           curve: kEase,
           alignment: Alignment.topLeft,
-          child: !_old
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.only(bottom: 36),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    MorphText('Update this PC', style: Type.title(context)),
-                    const SizedBox(height: 8),
-                    Text('The part of Halo that runs in the background is older than this app. Your pairing stays, and a connected phone drops for a moment.', style: Type.note(context)),
-                    const SizedBox(height: 16),
-                    HaloButton(_installing ? 'Updating' : 'Update', primary: true, busy: _installing, onTap: _install),
-                    if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
-                  ]),
-                ),
+          child: SoftSwitch(
+            alignment: Alignment.topLeft,
+            child: !host.checked
+                ? const SizedBox(key: ValueKey('wait'), width: double.infinity, height: 120)
+                : host.link == null
+                    ? _setUp(context, 'Set up this PC', 'Halo runs quietly in the background, so your phone can reach this PC even at the sign-in screen. Windows asks for permission once.', host.installing ? 'Setting up' : 'Set up')
+                    : host.old
+                        ? _setUp(context, 'Finish updating', 'The part of Halo that runs in the background is still the old version. Your pairing stays, and a connected phone drops for a moment.', host.installing ? 'Updating' : 'Update')
+                        : _ready(context),
+          ),
         ),
+      );
+
+  Widget _setUp(BuildContext context, String title, String text, String button) => Column(key: ValueKey(title), crossAxisAlignment: CrossAxisAlignment.start, children: [
+        MorphText(title, style: Type.title(context)),
+        const SizedBox(height: 6),
+        Text(text, style: Type.note(context)),
+        const SizedBox(height: 16),
+        HaloButton(button, primary: true, busy: host.installing, onTap: host.install),
+        if (host.error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(host.error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
+      ]);
+
+  Widget _ready(BuildContext context) => Column(key: const ValueKey('ready'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('This PC', style: Type.title(context)),
+        const SizedBox(height: 14),
+        OpenCard(icon: Icons.qr_code_2, title: 'Pair a phone', note: 'Show the code to scan', page: () => PairingCode(host)),
+        const SizedBox(height: 14),
+        OpenCard(
+          icon: Icons.power_settings_new,
+          title: 'Turning on',
+          note: host.espReady ? 'The ESP32 is set up' : 'Set up the ESP32',
+          page: () => Builder(
+            builder: (context) => EspSetup(host.link!, onDone: () {
+              host.load();
+              Navigator.of(context).pop();
+            }),
+          ),
+        ),
+      ]);
+}
+
+class PairingCode extends StatefulWidget {
+  const PairingCode(this.host, {super.key});
+  final HostModel host;
+
+  @override
+  State<PairingCode> createState() => _PairingCodeState();
+}
+
+class _PairingCodeState extends State<PairingCode> {
+  bool _copied = false;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         MorphText('Scan with your phone', style: Type.title(context)),
         const SizedBox(height: 8),
         Text('Open Halo on your phone and scan this. Anyone with this code can control the PC, so don\'t share it.', style: Type.note(context)),
@@ -143,16 +82,13 @@ class _ThisPcViewState extends State<ThisPcView> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-          child: QrImageView(data: _code!, size: 280, padding: EdgeInsets.zero, errorCorrectionLevel: QrErrorCorrectLevel.L),
+          child: QrImageView(data: widget.host.code!, size: 280, padding: EdgeInsets.zero, errorCorrectionLevel: QrErrorCorrectLevel.L),
         ),
         const SizedBox(height: 24),
-        Wrap(spacing: 12, runSpacing: 12, children: [
-          HaloButton(_copied ? 'Copied' : 'Copy code', onTap: () {
-            Clipboard.setData(ClipboardData(text: _code!));
-            setState(() => _copied = true);
-          }),
-          HaloButton(Pairing.parse(_code!)?.power == null ? 'Set up the ESP32' : 'Change the ESP32', onTap: () => setState(() => _page = _Page.power)),
-        ]),
+        HaloButton(_copied ? 'Copied' : 'Copy code', onTap: () {
+          Clipboard.setData(ClipboardData(text: widget.host.code!));
+          setState(() => _copied = true);
+        }),
       ]);
 }
 
@@ -259,8 +195,6 @@ class _EspSetupState extends State<EspSetup> {
         if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
         Row(children: [
           HaloButton(_busy ? 'Connecting' : 'Save to ESP32', primary: true, busy: _busy, onTap: _port == null ? null : _send),
-          const SizedBox(width: 12),
-          HaloButton('Back', onTap: _busy ? null : widget.onDone),
         ]),
       ]);
 }

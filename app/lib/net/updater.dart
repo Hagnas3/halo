@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../version.dart';
+import 'windows_update.dart';
 
 enum UpdateState { idle, checking, current, available, downloading, installing, failed }
 
@@ -22,12 +23,12 @@ class Release {
     if (j is! Map) return null;
     final (version, sum, size) = (j['version'], j['sha256'], j['size']);
     if (version is! String || sum is! String || size is! int || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sum)) return null;
-    return Release(version, updateFile('Halo.apk'), sum, size);
+    return Release(version, updateFile(Platform.isWindows ? 'Halo-Windows.zip' : 'Halo.apk'), sum, size);
   }
 }
 
-/// A file on the project's "updates" branch, which holds only the newest app.
-Uri updateFile(String name) => Uri.https('raw.githubusercontent.com', '/$updateRepo/updates/$name');
+/// A file on the branch that holds only the newest app for this system.
+Uri updateFile(String name) => Uri.https('raw.githubusercontent.com', '/$updateRepo/${Platform.isWindows ? 'updates-windows' : 'updates'}/$name');
 
 /// True if version [a] is newer than [b]. Versions look like 1.10.2.
 bool isNewer(String a, String b) {
@@ -39,15 +40,15 @@ bool isNewer(String a, String b) {
   return false;
 }
 
-/// Finds, downloads and installs a newer Halo on Android. The file must match
-/// the checksum listed beside it, and Android itself refuses an app that isn't
-/// signed with the same key as the installed one.
+/// Finds, downloads and installs a newer Halo on Android and Windows. The file
+/// must match the checksum listed beside it. Android also refuses an app that
+/// isn't signed with the same key as the installed one.
 class Updater extends ChangeNotifier {
   Updater() {
-    if (supported) _channel.setMethodCallHandler(_fromAndroid);
+    if (Platform.isAndroid) _channel.setMethodCallHandler(_fromAndroid);
   }
   static const _channel = MethodChannel('halo/update');
-  static bool get supported => Platform.isAndroid;
+  static bool get supported => Platform.isAndroid || Platform.isWindows;
 
   UpdateState state = UpdateState.idle;
   Release? release;
@@ -94,7 +95,7 @@ class Updater extends ChangeNotifier {
   Future<void> install() async {
     final r = release;
     if (r == null || state == UpdateState.downloading) return;
-    if (await _channel.invokeMethod('allowed') != true) {
+    if (Platform.isAndroid && await _channel.invokeMethod('allowed') != true) {
       await _channel.invokeMethod('allow');
       return _set(UpdateState.available, 'Allow Halo to install updates, then come back and tap Update.');
     }
@@ -102,15 +103,19 @@ class Updater extends ChangeNotifier {
     _set(UpdateState.downloading);
     final c = HttpClient();
     try {
-      final file = File('${(await getTemporaryDirectory()).path}/Halo.apk');
+      final file = File('${(await getTemporaryDirectory()).path}/${r.url.pathSegments.last}');
       await download(await _get(c, r.url), file, r, (p) {
         progress = p;
         if (!_gone) notifyListeners();
       });
       _set(UpdateState.installing);
+      if (Platform.isWindows) {
+        await swapWindowsApp(await unpackWindowsApp(file), File(Platform.resolvedExecutable).parent, pid);
+        exit(0); // the new version starts by itself
+      }
       await _channel.invokeMethod('install', file.path);
     } catch (_) {
-      _set(UpdateState.available, 'The download didn\'t finish. Try again.');
+      _set(UpdateState.available, 'The update didn\'t finish. Try again.');
     } finally {
       c.close(force: true);
     }

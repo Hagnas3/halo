@@ -5,6 +5,7 @@ import 'net/updater.dart';
 import 'sections.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'ui/settings.dart';
 
 /// The start screen: one card for each section.
 class Shell extends StatefulWidget {
@@ -34,21 +35,63 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => PageBody(
-        child: ListenableBuilder(
-          listenable: Listenable.merge([widget.store, widget.store.updater]),
-          builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            MorphText('Halo', style: Type.state(context)),
-            const SizedBox(height: 28),
-            for (final (i, s) in sections.indexed)
-              _Rise(
-                _enter,
-                i / sections.length * .5,
-                child: Padding(padding: const EdgeInsets.only(bottom: 14), child: OpenCard(icon: s.icon, title: s.name, note: s.note(widget.store), page: () => s.build(widget.store))),
-              ),
-          ]),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final host = widget.store.host;
+    return PageBody(
+      action: ListenableBuilder(
+        listenable: Listenable.merge([widget.store.updater, host]),
+        builder: (context, _) => _Gear(widget.store, news: widget.store.updater.release != null || (host?.old ?? false)),
+      ),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([widget.store, host]),
+        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          MorphText('Halo', style: Type.state(context)),
+          const SizedBox(height: 28),
+          for (final (i, s) in sections.indexed)
+            _Rise(
+              _enter,
+              i / sections.length * .5,
+              child: Padding(padding: const EdgeInsets.only(bottom: 14), child: OpenCard(icon: s.icon, title: s.name, note: s.note(widget.store), page: () => s.build(widget.store))),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Opens Settings. A small light shows that something there needs a look.
+class _Gear extends StatelessWidget {
+  const _Gear(this.store, {required this.news});
+  final Store store;
+  final bool news;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Press(
+      label: news ? 'Settings, an update is ready' : 'Settings',
+      onTap: () {
+        final box = context.findRenderObject()! as RenderBox;
+        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, SettingsView(store)));
+      },
+      child: SizedBox.square(
+        dimension: 48,
+        child: Stack(alignment: Alignment.center, children: [
+          Icon(Icons.settings_outlined, color: t.ink),
+          Positioned(
+            top: 9,
+            right: 9,
+            child: AnimatedScale(
+              duration: kCalm,
+              curve: kEase,
+              scale: news ? 1 : 0,
+              child: Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle, color: t.lamp)),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 class _Rise extends StatelessWidget {
@@ -148,22 +191,28 @@ class _Window extends CustomClipper<RRect> {
 
 /// The frame of every page: centred, scrollable, with an optional way back.
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, this.back = false, required this.child});
+  const PageBody({super.key, this.back = false, this.action, required this.child});
   final bool back;
+  final Widget? action;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (back)
+            if (back || action != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Press(
-                  label: 'Back',
-                  onTap: () => Navigator.of(context).maybePop(),
-                  child: SizedBox.square(dimension: 48, child: Icon(Icons.arrow_back, color: Tone.of(context).ink)),
-                ),
+                child: Row(children: [
+                  if (back)
+                    Press(
+                      label: 'Back',
+                      onTap: () => Navigator.of(context).maybePop(),
+                      child: SizedBox.square(dimension: 48, child: Icon(Icons.arrow_back, color: Tone.of(context).ink)),
+                    ),
+                  const Spacer(),
+                  ?action,
+                ]),
               ),
             Expanded(
               child: LayoutBuilder(

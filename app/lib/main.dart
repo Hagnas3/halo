@@ -4,9 +4,12 @@ import 'shell.dart';
 import 'store.dart';
 import 'theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(HaloApp(await Store.open()));
+  final store = await Store.open();
+  // Right after an update, the helper in the background is still the old one.
+  store.host?.load().then((ok) => !ok && args.contains('--updated') && store.host!.old ? store.host!.install() : null);
+  runApp(HaloApp(store));
 }
 
 class HaloApp extends StatelessWidget {

@@ -8,6 +8,44 @@ import 'computer.dart';
 import 'pair.dart';
 import 'remote.dart';
 
+/// The page behind the "PC Control" card.
+class PcControlView extends StatelessWidget {
+  const PcControlView(this.store, {super.key});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          MorphText('PC Control', style: Type.state(context)),
+          const SizedBox(height: 28),
+          OpenCard(icon: Icons.power_settings_new, title: 'Turn on', note: _powerNote(store), page: () => TurnOnView(store)),
+          const SizedBox(height: 14),
+          OpenCard(icon: Icons.mouse_outlined, title: 'Remote control', note: controlNote(store), page: () => ControlView(store)),
+        ]),
+      );
+}
+
+String _powerNote(Store s) => switch (s.pcs) {
+      [] => 'Pair a PC to begin',
+      [final pc] => switch (pc.state) {
+          PcState.looking => 'Finding ${pc.info.name}',
+          PcState.off => '${pc.info.name} is off',
+          PcState.waking => '${pc.info.name} is waking up',
+          PcState.on => '${pc.info.name} is on',
+        },
+      _ => '${s.pcs.where((p) => p.state == PcState.on).length} of ${s.pcs.length} are on',
+    };
+
+String controlNote(Store s) {
+  if (s.pcs.isEmpty) return 'Pair a PC to begin';
+  return switch (s.pcs.where((p) => p.state == PcState.on).toList()) {
+    [] => 'No PC is ready yet',
+    [final pc] => '${pc.info.name} is ready',
+    final l => '${l.length} PCs are ready',
+  };
+}
+
 /// Opens the power screen: straight away for one PC, or after picking one.
 class TurnOnView extends StatelessWidget {
   const TurnOnView(this.store, {super.key});
@@ -76,11 +114,17 @@ class _PcList extends StatelessWidget {
         const SizedBox(height: 24),
         for (final pc in store.pcs) Padding(padding: const EdgeInsets.only(bottom: 14), child: card(context, pc)),
         const SizedBox(height: 10),
-        Builder(
-          builder: (context) => HaloButton('Pair another PC', icon: Icons.add, onTap: () {
-            final box = context.findRenderObject()! as RenderBox;
-            Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, Builder(builder: (page) => PairView(store, onPaired: (_) => Navigator.of(page).pop()))));
-          }),
-        ),
+        PairButton(store),
       ]);
+}
+
+class PairButton extends StatelessWidget {
+  const PairButton(this.store, {super.key});
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) => HaloButton(store.pcs.isEmpty ? 'Pair a PC' : 'Pair another PC', icon: Icons.add, onTap: () {
+        final box = context.findRenderObject()! as RenderBox;
+        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, Builder(builder: (page) => PairView(store, onPaired: (_) => Navigator.of(page).pop()))));
+      });
 }

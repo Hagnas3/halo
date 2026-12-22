@@ -42,7 +42,7 @@ class _PairViewState extends State<PairView> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         MorphText('Pair a PC', style: Type.state(context)),
         const SizedBox(height: 12),
-        Text(_typing ? 'Open Halo on your PC, choose This PC, then Copy code, and paste it here.' : 'Open Halo on your PC, choose This PC, and point the camera at the code.', style: Type.note(context).copyWith(fontSize: 16)),
+        Text(_typing ? 'Open Halo on your PC, go to Settings, then Pair a phone, and choose Copy code. Paste it here.' : 'Open Halo on your PC, go to Settings, then Pair a phone. Point the camera at the code.', style: Type.note(context).copyWith(fontSize: 16)),
         const SizedBox(height: 28),
         SoftSwitch(
           child: _typing
