@@ -33,12 +33,13 @@ void main() {
     expect(isNewer('garbage', '1.0.0'), false);
   });
 
-  test('takes only a release with a checksummed app over https', () {
-    Map<String, dynamic> j(String digest, String url) => {'tag_name': 'v1.2.0', 'assets': [{'name': 'x.txt'}, {'name': 'Halo.apk', 'digest': digest, 'browser_download_url': url, 'size': 5}]};
-    expect(Release.parse(j('sha256:aa', 'https://x/y'))!.version, '1.2.0');
-    expect(Release.parse(j('null', 'https://x/y')), isNull);
-    expect(Release.parse(j('sha256:aa', 'http://x/y')), isNull);
-    expect(Release.parse({'message': 'Not Found'}), isNull);
+  test('takes only a complete update description', () {
+    final good = {'version': '1.2.0', 'sha256': 'ab' * 32, 'size': 5};
+    expect(Release.parse(good)!.url.toString(), 'https://raw.githubusercontent.com/$updateRepo/updates/Halo.apk');
+    for (final k in good.keys) {
+      expect(Release.parse({...good}..remove(k)), isNull, reason: k);
+    }
+    expect(Release.parse({...good, 'sha256': 'short'}), isNull);
   });
 
   test('an update that does not match its checksum is thrown away', () async {

@@ -19,7 +19,7 @@ The Android app is signed with the debug key of the computer that built it. To u
 
 1. Raise the version in `app/pubspec.yaml` (both numbers) and `app/lib/version.dart`.
 2. Build the APK with the same signing key as before, or phones will refuse it.
-3. Publish a GitHub release tagged `v<version>` with the file `Halo.apk`. The app's **Settings > Check for updates** finds it, checks its SHA-256 against GitHub's, and installs it.
+3. Run `./publish.sh`. It puts the APK and its checksum on the `updates` branch, where **Settings > Check for updates** finds them. That branch only ever holds the newest version.
 
 ## Turning the PC on
 

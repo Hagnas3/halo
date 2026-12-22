@@ -17,20 +17,17 @@ class Release {
   final Uri url;
   final int size;
 
-  /// Reads GitHub's "latest release" answer. Null if it has no usable app.
+  /// Reads latest.json. Null if it doesn't describe a usable app.
   static Release? parse(dynamic j) {
     if (j is! Map) return null;
-    final version = '${j['tag_name']}'.replaceFirst('v', '');
-    for (final a in (j['assets'] as List? ?? const [])) {
-      final digest = '${a['digest']}';
-      final url = Uri.tryParse('${a['browser_download_url']}');
-      if (a['name'] == 'Halo.apk' && digest.startsWith('sha256:') && url != null && url.isScheme('https')) {
-        return Release(version, url, digest.substring(7), a['size']);
-      }
-    }
-    return null;
+    final (version, sum, size) = (j['version'], j['sha256'], j['size']);
+    if (version is! String || sum is! String || size is! int || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sum)) return null;
+    return Release(version, updateFile('Halo.apk'), sum, size);
   }
 }
+
+/// A file on the project's "updates" branch, which holds only the newest app.
+Uri updateFile(String name) => Uri.https('raw.githubusercontent.com', '/$updateRepo/updates/$name');
 
 /// True if version [a] is newer than [b]. Versions look like 1.10.2.
 bool isNewer(String a, String b) {
@@ -43,7 +40,7 @@ bool isNewer(String a, String b) {
 }
 
 /// Finds, downloads and installs a newer Halo on Android. The file must match
-/// the checksum GitHub lists, and Android itself refuses an app that isn't
+/// the checksum listed beside it, and Android itself refuses an app that isn't
 /// signed with the same key as the installed one.
 class Updater extends ChangeNotifier {
   Updater() {
@@ -77,7 +74,7 @@ class Updater extends ChangeNotifier {
     if (!quiet) _set(UpdateState.checking);
     final c = HttpClient();
     try {
-      final res = await _get(c, Uri.https('api.github.com', '/repos/$updateRepo/releases/latest'));
+      final res = await _get(c, updateFile('latest.json'));
       final body = await utf8.decodeStream(res).timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) throw HttpException('${res.statusCode}');
       final r = Release.parse(jsonDecode(body));
