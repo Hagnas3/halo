@@ -9,16 +9,19 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../motion.dart';
 import '../net/pairing.dart';
 import '../net/pc_link.dart';
+import '../net/updater.dart';
 import '../theme.dart';
+import '../version.dart';
 
 /// Connects to the helper on this same PC, using its own settings file.
-Future<PcLink?> localHelper() async {
+Future<({PcLink link, bool old})?> localHelper() async {
   try {
     final dir = Platform.environment['HALO_DATA'] ?? '${Platform.environment['ProgramData']}\\Halo';
     final j = jsonDecode(await File('$dir${Platform.pathSeparator}config.json').readAsString());
     final pem = (j['cert'] as String).split('\n').where((l) => !l.startsWith('---')).join();
     final link = PcLink(Pairing(id: j['id'], name: Platform.localHostname, addrs: ['127.0.0.1'], port: j['port'], fingerprint: sha256.convert(base64.decode(pem)).toString(), token: j['token'], macs: []));
-    if (await link.status() != null) return link;
+    final status = await link.status();
+    if (status != null) return (link: link, old: isNewer(appVersion, '${status['version']}'));
     link.close();
   } catch (_) {}
   return null;
@@ -38,7 +41,7 @@ class ThisPcView extends StatefulWidget {
 class _ThisPcViewState extends State<ThisPcView> {
   PcLink? _link;
   String? _code, _error;
-  bool _checked = false, _installing = false, _copied = false;
+  bool _checked = false, _old = false, _installing = false, _copied = false;
   _Page _page = _Page.phone;
 
   @override
@@ -54,7 +57,7 @@ class _ThisPcViewState extends State<ThisPcView> {
   }
 
   Future<bool> _load() async {
-    final l = await localHelper();
+    final found = await localHelper(), l = found?.link;
     final code = await l?.pairingCode();
     if (!mounted) {
       l?.close();
@@ -63,10 +66,11 @@ class _ThisPcViewState extends State<ThisPcView> {
     _link?.close();
     setState(() {
       _link = l;
+      _old = found?.old ?? false;
       _code = code;
       _checked = true;
     });
-    return l != null;
+    return l != null && !_old;
   }
 
   Future<void> _install() async {
@@ -80,13 +84,13 @@ class _ThisPcViewState extends State<ThisPcView> {
       await Process.run(exe.path, ['install']);
       for (var i = 0; i < 30 && !ok && mounted; i++) {
         await Future<void>.delayed(const Duration(seconds: 1));
-        ok = await _load();
+        ok = await _load(); // the old helper still answers for a moment
       }
     } catch (_) {}
     if (!mounted) return;
     setState(() {
       _installing = false;
-      if (!ok) _error = 'Remote control didn\'t start. Allow the Windows permission prompt, then try again.';
+      if (!ok) _error = 'That didn\'t finish. Allow the Windows permission prompt, then try again.';
     });
   }
 
@@ -114,6 +118,24 @@ class _ThisPcViewState extends State<ThisPcView> {
       ]);
 
   Widget _phone(BuildContext context) => Column(key: const ValueKey('phone'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        AnimatedSize(
+          duration: kCalm,
+          curve: kEase,
+          alignment: Alignment.topLeft,
+          child: !_old
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 36),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    MorphText('Update this PC', style: Type.title(context)),
+                    const SizedBox(height: 8),
+                    Text('The part of Halo that runs in the background is older than this app. Your pairing stays, and a connected phone drops for a moment.', style: Type.note(context)),
+                    const SizedBox(height: 16),
+                    HaloButton(_installing ? 'Updating' : 'Update', primary: true, busy: _installing, onTap: _install),
+                    if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
+                  ]),
+                ),
+        ),
         MorphText('Scan with your phone', style: Type.title(context)),
         const SizedBox(height: 8),
         Text('Open Halo on your phone and scan this. Anyone with this code can control the PC, so don\'t share it.', style: Type.note(context)),

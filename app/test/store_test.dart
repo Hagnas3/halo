@@ -62,5 +62,6 @@ void main() {
 
   test('the version shown is the version built', () async {
     expect(await File('pubspec.yaml').readAsString(), contains('version: $appVersion+'));
+    expect(await File('../host/version.go').readAsString(), contains('version = "$appVersion"'));
   });
 }

@@ -170,7 +170,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	esp := s.cfg.Esp.Ready
 	s.mu.Unlock()
 	reply(w, map[string]any{
-		"name": name, "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
+		"name": name, "version": version, "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
 		"monitors": len(s.screen.Monitors()), "esp": esp,
 		"uptime": int(time.Since(s.started).Seconds()),
 	})

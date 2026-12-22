@@ -17,7 +17,7 @@ The Android app is signed with the debug key of the computer that built it. To u
 
 ## Releasing an update
 
-1. Raise the version in `app/pubspec.yaml` (both numbers) and `app/lib/version.dart`.
+1. Raise the version in `app/pubspec.yaml` (both numbers), `app/lib/version.dart` and `host/version.go`.
 2. Build the APK with the same signing key as before, or phones will refuse it.
 3. Run `./publish.sh`. It puts the APK and its checksum on the `updates` branch, where **Settings > Check for updates** finds them. That branch only ever holds the newest version.
 
