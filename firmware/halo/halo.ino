@@ -152,6 +152,30 @@ static void onMessage(char *, uint8_t *data, unsigned int len) {
   publishState(ok ? "done" : "fail", c.nonce);
 }
 
+static volatile uint8_t dropReason = 0;
+
+// Says why joining Wi-Fi failed, in words the person can act on.
+static String whyNoWifi(const String &ssid) {
+  uint8_t reason = dropReason;
+  WiFi.disconnect();
+  delay(100);
+  int n = WiFi.scanNetworks(), best = -1;
+  for (int i = 0; i < n; i++)
+    if (WiFi.SSID(i) == ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  String why;
+  if (best < 0) {
+    why = "it can't see a 2.4 GHz network called \"" + ssid + "\" (it sees " + String(n < 0 ? 0 : n) + " others)";
+  } else {
+    bool password = reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+                    reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_AUTH_EXPIRE || reason == WIFI_REASON_MIC_FAILURE;
+    why = password ? "it found the network, but the password was probably wrong" : "it found the network, but the router refused it";
+    why += " (reason " + String(reason) + ", security " + String((int)WiFi.encryptionType(best)) + ", signal " + String(WiFi.RSSI(best)) +
+           ", channel " + String(WiFi.channel(best)) + ")";
+  }
+  WiFi.scanDelete();
+  return why;
+}
+
 static void readUsb(Stream &usb, String &line) {
   while (usb.available()) {
     char ch = usb.read();
@@ -184,11 +208,12 @@ static void readUsb(Stream &usb, String &line) {
     mqtt.disconnect();
     WiFi.disconnect();
     cfg = n;
+    dropReason = 0;
     applySettings();
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < 25000) delay(100);
     if (WiFi.status() != WL_CONNECTED) {
-      usb.println("HALO ERR couldn't join that Wi-Fi network (it must be 2.4 GHz)");
+      usb.println("HALO ERR " + whyNoWifi(n.ssid));
       loadSettings();
       if (cfg.ready()) applySettings();
       continue;
@@ -209,6 +234,13 @@ void setup() {
   // Commands are signed and state is signed, so the broker is not trusted with
   // anything. That is why its certificate isn't checked here.
   net.setInsecure();
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    // Our own disconnects say nothing about the network.
+    uint8_t r = info.wifi_sta_disconnected.reason;
+    if (r != WIFI_REASON_ASSOC_LEAVE) dropReason = r;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);  // some routers still use mixed WPA/WPA2
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
   mqtt.setKeepAlive(30);
