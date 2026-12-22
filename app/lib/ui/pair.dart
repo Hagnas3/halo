@@ -9,9 +9,9 @@ import '../store.dart';
 import '../theme.dart';
 
 class PairView extends StatefulWidget {
-  const PairView(this.store, {super.key, this.onBack});
+  const PairView(this.store, {super.key, required this.onPaired});
   final Store store;
-  final VoidCallback? onBack;
+  final void Function(Pc pc) onPaired;
 
   @override
   State<PairView> createState() => _PairViewState();
@@ -21,10 +21,15 @@ class _PairViewState extends State<PairView> {
   final _code = TextEditingController();
   bool _typing = !(Platform.isAndroid || Platform.isIOS), _bad = false;
 
-  void _try(String s) {
+  bool _done = false;
+
+  Future<void> _try(String s) async {
     final p = Pairing.parse(s);
     if (p == null) return setState(() => _bad = true);
-    widget.store.pair(p);
+    if (_done) return; // the camera reports the same code many times
+    _done = true;
+    final pc = await widget.store.pair(p);
+    if (mounted) widget.onPaired(pc);
   }
 
   @override
@@ -35,9 +40,9 @@ class _PairViewState extends State<PairView> {
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        MorphText('Pair your PC', style: Type.state(context)),
+        MorphText('Pair a PC', style: Type.state(context)),
         const SizedBox(height: 12),
-        Text(_typing ? 'Open Halo on your PC, choose Copy code, and paste it here.' : 'Open Halo on your PC and point the camera at the code it shows.', style: Type.note(context).copyWith(fontSize: 16)),
+        Text(_typing ? 'Open Halo on your PC, choose This PC, then Copy code, and paste it here.' : 'Open Halo on your PC, choose This PC, and point the camera at the code.', style: Type.note(context).copyWith(fontSize: 16)),
         const SizedBox(height: 28),
         SoftSwitch(
           child: _typing
@@ -56,7 +61,6 @@ class _PairViewState extends State<PairView> {
         const SizedBox(height: 16),
         Row(children: [
           if (Platform.isAndroid || Platform.isIOS) HaloButton(_typing ? 'Scan instead' : 'Paste a code', onTap: () => setState(() => _typing = !_typing)),
-          if (widget.onBack != null) HaloButton('Back', onTap: widget.onBack),
         ]),
       ]);
 }

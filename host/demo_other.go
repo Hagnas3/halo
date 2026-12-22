@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"log"
 	"os"
@@ -26,10 +27,44 @@ func newScreen() Screen { return &demoScreen{x: demoW / 2, y: demoH / 2} }
 func (*demoScreen) Monitors() []Monitor { return []Monitor{{0, 0, demoW, demoH, true}} }
 func (*demoScreen) Locked() bool        { return false }
 
-func (d *demoScreen) Cursor() (int, int, bool) {
+func (d *demoScreen) Cursor() Cursor {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.x, d.y, true
+	id := uintptr(1)
+	if d.x > 480 && d.x < 1500 && d.y > 280 && d.y < 760 {
+		id = 2 // a text pointer over the drawn text
+	}
+	return Cursor{X: d.x, Y: d.y, ID: id, OK: true}
+}
+
+func (*demoScreen) CursorShape(id uintptr, _ Monitor) (Shape, error) {
+	black, white := make([]byte, 32*32*4), bytes.Repeat([]byte{255}, 32*32*4)
+	set := func(x, y int, v byte) {
+		i := (y*32 + x) * 4
+		copy(black[i:], []byte{v, v, v})
+		copy(white[i:], []byte{v, v, v})
+	}
+	if id == 2 {
+		for y := 6; y < 26; y++ {
+			set(16, y, 0)
+		}
+		return shape(black, white, 16, 16)
+	}
+	for y := 0; y < 18; y++ {
+		for x := 0; x <= y*2/3; x++ {
+			v := byte(255)
+			if x == 0 || x == y*2/3 || y == 17 {
+				v = 0
+			}
+			set(x, y, v)
+		}
+	}
+	return shape(black, white, 0, 0)
+}
+
+func shape(black, white []byte, hx, hy int) (Shape, error) {
+	p, err := shapePNG(black, white, 32, 32)
+	return Shape{PNG: p, W: 32, H: 32, HX: hx, HY: hy}, err
 }
 
 func (d *demoScreen) Power(a string) error { log.Print("demo power: ", a); return nil }

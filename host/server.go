@@ -34,10 +34,26 @@ type Grabber interface {
 type Screen interface {
 	Monitors() []Monitor
 	NewGrabber() Grabber
-	Cursor() (x, y int, ok bool)
+	Cursor() Cursor
+	CursorShape(id uintptr, m Monitor) (Shape, error)
 	Input(m Monitor, e Event) error
 	Power(action string) error
 	Locked() bool
+}
+
+// Cursor is where the pointer is and what it looks like. ID changes with the
+// shape, and is 0 while a program hides the pointer.
+type Cursor struct {
+	X, Y int
+	ID   uintptr
+	OK   bool
+}
+
+// Shape is a pointer image. W and H are its size on the PC's screen in
+// pixels, which can be larger than the image on scaled displays.
+type Shape struct {
+	PNG          []byte
+	W, H, HX, HY int
 }
 
 // Event is one message from the app.
@@ -282,26 +298,27 @@ func (s *Server) inputLoop(ctx context.Context, cur *atomic.Pointer[view], event
 
 // frameLoop sends a frame only when the screen changed and the phone has
 // caught up, so a slow link lowers the frame rate and never builds up delay.
-func (s *Server) frameLoop(ctx context.Context, c *websocket.Conn, cur *atomic.Pointer[view], acks <-chan uint32) error {
+func (s *Server) frameLoop(ctx context.Context, conn *websocket.Conn, cur *atomic.Pointer[view], acks <-chan uint32) error {
 	runtime.LockOSThread()
 	const maxInFlight = 2
 	grab := s.screen.NewGrabber()
 	defer grab.Close()
 	var (
-		enc      encoder
-		prev     []byte
-		seq      uint32
-		inFlight = map[uint32]time.Time{}
-		quality  = 70
-		last     view
-		lastCur  [2]int
-		lastSent time.Time
-		failures int
+		enc       encoder
+		prev      []byte
+		seq       uint32
+		inFlight  = map[uint32]time.Time{}
+		quality   = 70
+		last      view
+		lastCur   [2]int
+		lastShape = ^uintptr(0)
+		lastSent  time.Time
+		failures  int
 	)
 	send := func(kind websocket.MessageType, b []byte) error {
 		wctx, done := context.WithTimeout(ctx, 15*time.Second)
 		defer done()
-		return c.Write(wctx, kind, b)
+		return conn.Write(wctx, kind, b)
 	}
 	tick := time.NewTicker(time.Second / 30)
 	defer tick.Stop()
@@ -331,7 +348,24 @@ func (s *Server) frameLoop(ctx context.Context, c *websocket.Conn, cur *atomic.P
 
 		v := *cur.Load()
 		m := s.monitor(v.mon)
-		if x, y, ok := s.screen.Cursor(); ok && (lastCur != [2]int{x, y} || v != last) {
+		c := s.screen.Cursor()
+		if c.OK && (c.ID != lastShape || v != last) {
+			// Fall back to a drawn arrow if the shape can't be read.
+			msg := map[string]any{"t": "shape", "hidden": c.ID == 0}
+			if c.ID != 0 {
+				if sh, err := s.screen.CursorShape(c.ID, m); err == nil {
+					msg["png"], msg["w"], msg["h"], msg["hx"], msg["hy"] = sh.PNG, sh.W, sh.H, sh.HX, sh.HY
+				} else {
+					log.Print("pointer image: ", err)
+				}
+			}
+			b, _ := json.Marshal(msg)
+			if err := send(websocket.MessageText, b); err != nil {
+				return err
+			}
+			lastShape = c.ID
+		}
+		if x, y := c.X, c.Y; c.OK && (lastCur != [2]int{x, y} || v != last) {
 			lastCur = [2]int{x, y}
 			b, _ := json.Marshal(map[string]any{"t": "cur",
 				"x": float64(x-m.X) / float64(m.W), "y": float64(y-m.Y) / float64(m.H)})

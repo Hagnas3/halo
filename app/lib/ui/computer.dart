@@ -1,48 +1,33 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../motion.dart';
 import '../store.dart';
 import '../theme.dart';
-import 'pair.dart';
 import 'power_ring.dart';
 import 'remote.dart';
-import 'this_pc.dart';
 
-class ComputerView extends StatelessWidget {
-  const ComputerView(this.store, {super.key});
-  final Store store;
-
-  @override
-  Widget build(BuildContext context) => SoftSwitch(
-        alignment: Alignment.center,
-        child: store.pc != null
-            ? _Paired(store, key: const ValueKey('pc'))
-            : Platform.isWindows || Platform.environment.containsKey('HALO_DATA')
-                ? ThisPcView(store, key: const ValueKey('this'))
-                : PairView(store, key: const ValueKey('pair')),
-      );
-}
-
-class _Paired extends StatelessWidget {
-  const _Paired(this.store, {super.key});
-  final Store store;
+/// The power screen of one PC.
+class PcView extends StatelessWidget {
+  const PcView(this.pc, {super.key});
+  final Pc pc;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: pc, builder: (context, _) => _body(context, pc));
+
+  Widget _body(BuildContext context, Pc store) {
     final t = Tone.of(context), s = store.state, sw = store.power;
     final title = switch (s) { PcState.looking => 'Looking', PcState.off => 'Off', PcState.waking => 'Waking up', PcState.on => store.locked ? 'Locked' : 'On' };
     final note = store.message ??
         switch (s) {
-          PcState.looking => 'Finding ${store.pc!.name}.',
+          PcState.looking => 'Finding ${store.info.name}.',
           PcState.off => sw == null ? 'Tap the ring to turn it on over Wi-Fi.' : 'Tap the ring to turn it on.',
           PcState.waking => 'This usually takes under a minute.',
           PcState.on => store.locked ? 'Open the screen to sign in.' : 'Ready to control.',
         };
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(store.pc!.name, style: Type.note(context)),
+      Text(store.info.name, style: Type.note(context)),
       const SizedBox(height: 8),
       PowerRing(state: s, onTap: s == PcState.off ? store.turnOn : null),
       const SizedBox(height: 4),

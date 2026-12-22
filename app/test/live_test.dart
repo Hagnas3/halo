@@ -21,6 +21,7 @@ void main() {
     final log = StringBuffer();
     late Process host;
     late Store store;
+    late Pc pc;
     late Directory dir;
     Future<void> settle([int ms = 150]) async {
       // Socket writes start in the test's fake time and finish in real time.
@@ -46,12 +47,12 @@ void main() {
       wrong.close();
 
       store = Store(File('${dir.path}/app.json'));
-      await store.pair(Pairing.fromJson(j)!);
+      pc = await store.pair(Pairing.fromJson(j)!);
       await Future<void>.delayed(const Duration(milliseconds: 800));
-      expect(store.state, PcState.on);
+      expect(pc.state, PcState.on);
     });
 
-    await tester.pumpWidget(MaterialApp(theme: haloTheme(Brightness.dark), home: RemoteView(store)));
+    await tester.pumpWidget(MaterialApp(theme: haloTheme(Brightness.dark), home: RemoteView(pc)));
     for (var i = 0; i < 10; i++) {
       await settle();
     }

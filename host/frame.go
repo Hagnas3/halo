@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"runtime"
 	"sync"
 )
@@ -121,4 +122,32 @@ func (e *encoder) encode(s Shot, maxW, quality int) ([]byte, int, int, error) {
 	e.buf.Reset()
 	err := jpeg.Encode(&e.buf, e.img, &jpeg.Options{Quality: quality})
 	return e.buf.Bytes(), w, h, err
+}
+
+// shapePNG recovers a see-through image from the same pointer drawn on black
+// and on white (both BGRA). Pixels that invert the screen come out darker on
+// white than on black. They become solid black, which stays visible.
+func shapePNG(black, white []byte, w, h int) ([]byte, error) {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < w*h*4; i += 4 {
+		d := 0
+		for c := 0; c < 3; c++ {
+			d = max(d, int(white[i+c])-int(black[i+c]))
+		}
+		if int(white[i])+int(white[i+1])+int(white[i+2]) < int(black[i])+int(black[i+1])+int(black[i+2]) {
+			img.Pix[i+3] = 255
+			continue
+		}
+		a := 255 - d
+		if a == 0 {
+			continue
+		}
+		for c := 0; c < 3; c++ {
+			img.Pix[i+2-c] = uint8(min(255, int(black[i+c])*255/a))
+		}
+		img.Pix[i+3] = uint8(a)
+	}
+	var buf bytes.Buffer
+	err := png.Encode(&buf, img)
+	return buf.Bytes(), err
 }

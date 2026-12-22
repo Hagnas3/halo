@@ -8,78 +8,103 @@ import 'package:path_provider/path_provider.dart';
 import 'net/pairing.dart';
 import 'net/pc_link.dart';
 import 'net/switch_link.dart';
+import 'net/updater.dart';
 
 enum PcState { looking, off, waking, on }
 
-/// The app's state: one paired PC, how to reach it, and what it is doing.
+/// Every paired PC. Older versions kept a single one in the same file.
 class Store extends ChangeNotifier {
   Store(this._file);
   final File _file;
+  final pcs = <Pc>[];
+  late final updater = Updater();
 
-  Pairing? pc;
-  PcLink? link;
+  static Future<Store> open() async {
+    final dir = Platform.environment['HALO_APP_DATA'] ?? (await getApplicationSupportDirectory()).path;
+    final s = Store(File('$dir/pairing.json'));
+    try {
+      final j = jsonDecode(await s._file.readAsString());
+      for (final x in j is List ? j : [j]) {
+        if (Pairing.fromJson(x) case final p?) s._add(p);
+      }
+    } catch (_) {}
+    return s;
+  }
+
+  Pc _add(Pairing p) {
+    final pc = Pc(p, save)..addListener(notifyListeners);
+    final at = pcs.indexWhere((x) => x.info.id == p.id);
+    if (at < 0) {
+      pcs.add(pc);
+    } else {
+      final old = pcs[at];
+      pcs[at] = pc;
+      old.dispose();
+    }
+    return pc;
+  }
+
+  /// Adds a PC, or replaces it when it was paired before.
+  Future<Pc> pair(Pairing p) async {
+    final pc = _add(p);
+    await save();
+    notifyListeners();
+    return pc;
+  }
+
+  Future<void> remove(Pc pc) async {
+    pcs.remove(pc);
+    pc.dispose();
+    await save();
+    notifyListeners();
+  }
+
+  Future<void> save() async {
+    await _file.parent.create(recursive: true);
+    final tmp = File('${_file.path}.tmp');
+    await tmp.writeAsString(jsonEncode([for (final p in pcs) p.info]), flush: true);
+    await tmp.rename(_file.path);
+  }
+
+  void setActive(bool v) {
+    for (final p in pcs) {
+      p.setActive(v);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final p in pcs) {
+      p.dispose();
+    }
+    updater.dispose();
+    super.dispose();
+  }
+}
+
+/// One paired PC: how to reach it, and what it is doing.
+class Pc extends ChangeNotifier {
+  Pc(this.info, this._save) : link = PcLink(info) {
+    if (info.power case final sw?) power = SwitchLink(sw)..addListener(notifyListeners)..connect();
+    _tick();
+  }
+  final Pairing info;
+  final PcLink link;
+  final Future<void> Function() _save;
   SwitchLink? power;
   PcState state = PcState.looking;
   bool locked = false;
   String? message; // one line under the state, shown until something changes
   DateTime? _wakeUntil;
   Timer? _poll;
-  bool _busy = false, _active = true;
+  bool _busy = false, _active = true, _gone = false;
   int _misses = 0;
 
-  static Future<Store> open() async {
-    final dir = Platform.environment['HALO_APP_DATA'] ?? (await getApplicationSupportDirectory()).path;
-    final s = Store(File('$dir/pairing.json'));
-    try {
-      final p = Pairing.fromJson(jsonDecode(await s._file.readAsString()));
-      if (p != null) s._use(p);
-    } catch (_) {}
-    return s;
-  }
-
-  void _use(Pairing p) {
-    pc = p;
-    link = PcLink(p);
-    if (p.power case final sw?) power = SwitchLink(sw)..addListener(notifyListeners)..connect();
-    state = PcState.looking;
-    _tick();
-  }
-
-  Future<void> pair(Pairing p) async {
-    _drop();
-    _use(p);
-    await _save();
-    notifyListeners();
-  }
-
   Future<void> addAddress(String a) async {
-    pc!.addrs = [a, ...pc!.addrs.where((x) => x != a)];
+    info.addrs = [a, ...info.addrs.where((x) => x != a)];
     await _save();
     notifyListeners();
     refresh();
-  }
-
-  Future<void> unpair() async {
-    _drop();
-    pc = null;
-    if (await _file.exists()) await _file.delete();
-    notifyListeners();
-  }
-
-  Future<void> _save() async {
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(jsonEncode(pc!.toJson()), flush: true);
-  }
-
-  void _drop() {
-    _poll?.cancel();
-    link?.close();
-    power?.dispose();
-    link = null;
-    power = null;
-    message = null;
-    _wakeUntil = null;
-    _misses = 0;
   }
 
   void setActive(bool v) {
@@ -93,18 +118,17 @@ class Store extends ChangeNotifier {
 
   void refresh() {
     _poll?.cancel();
-    if (link != null) _tick();
+    if (!_gone) _tick();
   }
 
   Future<void> _tick() async {
-    final l = link;
-    if (l == null || _busy) return;
+    if (_busy || _gone) return;
     _busy = true;
-    final before = l.pc.addrs.length;
-    final s = await l.status();
+    final before = info.addrs.length;
+    final s = await link.status();
     _busy = false;
-    if (l != link) return refresh(); // paired with another PC meanwhile
-    if (l.pc.addrs.length != before) unawaited(_save());
+    if (_gone) return;
+    if (info.addrs.length != before) unawaited(_save());
     final waking = _wakeUntil != null;
     if (s != null) {
       _misses = 0;
@@ -130,11 +154,11 @@ class Store extends ChangeNotifier {
     state = PcState.waking;
     message = null;
     notifyListeners();
-    unawaited(link!.wakeDirect());
+    unawaited(link.wakeDirect());
     final sw = power;
     if (sw != null) {
       final r = await sw.send('on');
-      if (_wakeUntil == null) return;
+      if (_wakeUntil == null || _gone) return;
       if (r == 'already') {
         _wakeUntil = null;
         state = PcState.off;
@@ -162,7 +186,7 @@ class Store extends ChangeNotifier {
   Future<void> command(String action) async {
     const said = {'lock': 'Locking', 'sleep': 'Going to sleep', 'restart': 'Restarting', 'shutdown': 'Shutting down'};
     try {
-      await link!.power(action);
+      await link.power(action);
       message = '${said[action]}.';
       if (action == 'restart') _wakeUntil = DateTime.now().add(const Duration(minutes: 3));
     } catch (e) {
@@ -172,8 +196,16 @@ class Store extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_gone) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
-    _drop();
+    _gone = true;
+    _poll?.cancel();
+    link.close();
+    power?.dispose();
     super.dispose();
   }
 }

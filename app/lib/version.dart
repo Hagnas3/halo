@@ -1,0 +1,5 @@
+/// Keep this equal to the version in pubspec.yaml (a test checks it).
+const appVersion = '1.1.0';
+
+/// The GitHub project whose releases the app updates from.
+const updateRepo = 'OWNER/halo';

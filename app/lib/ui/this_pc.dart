@@ -9,9 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../motion.dart';
 import '../net/pairing.dart';
 import '../net/pc_link.dart';
-import '../store.dart';
 import '../theme.dart';
-import 'pair.dart';
 
 /// Connects to the helper on this same PC, using its own settings file.
 Future<PcLink?> localHelper() async {
@@ -26,13 +24,12 @@ Future<PcLink?> localHelper() async {
   return null;
 }
 
-enum _Page { phone, power, other }
+enum _Page { phone, power }
 
 /// What Halo shows on the PC being controlled: the code for the phone, and the
 /// set-up of the ESP32.
 class ThisPcView extends StatefulWidget {
-  const ThisPcView(this.store, {super.key});
-  final Store store;
+  const ThisPcView({super.key});
 
   @override
   State<ThisPcView> createState() => _ThisPcViewState();
@@ -99,7 +96,6 @@ class _ThisPcViewState extends State<ThisPcView> {
         child: !_checked
             ? const SizedBox(key: ValueKey('wait'), height: 200)
             : switch (_page) {
-                _Page.other => PairView(widget.store, key: const ValueKey('other'), onBack: () => setState(() => _page = _Page.phone)),
                 _Page.power => EspSetup(_link!, key: const ValueKey('power'), onDone: () {
                     setState(() => _page = _Page.phone);
                     _load();
@@ -115,8 +111,6 @@ class _ThisPcViewState extends State<ThisPcView> {
         const SizedBox(height: 28),
         HaloButton(_installing ? 'Setting up' : 'Set up this PC', primary: true, busy: _installing, onTap: _install),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
-        const SizedBox(height: 12),
-        HaloButton('Control another PC', onTap: () => setState(() => _page = _Page.other)),
       ]);
 
   Widget _phone(BuildContext context) => Column(key: const ValueKey('phone'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -136,7 +130,6 @@ class _ThisPcViewState extends State<ThisPcView> {
             setState(() => _copied = true);
           }),
           HaloButton(Pairing.parse(_code!)?.power == null ? 'Set up the ESP32' : 'Change the ESP32', onTap: () => setState(() => _page = _Page.power)),
-          HaloButton('Control another PC', onTap: () => setState(() => _page = _Page.other)),
         ]),
       ]);
 }

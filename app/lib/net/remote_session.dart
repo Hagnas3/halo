@@ -18,6 +18,11 @@ class RemoteSession extends ChangeNotifier {
   DateTime _lastMove = DateTime(0);
 
   ui.Image? frame;
+
+  /// The PC's own pointer. Null until it arrives, or if it can't be read.
+  ({ui.Image image, ui.Size size, ui.Offset hot})? pointer;
+  bool pointerHidden = false;
+  int _shapes = 0;
   ui.Offset cursor = const ui.Offset(.5, .5);
   ui.Size screen = const ui.Size(16, 9);
   int monitor = 0, monitors = 1, maxWidth = 1600;
@@ -60,6 +65,9 @@ class RemoteSession extends ChangeNotifier {
           if (DateTime.now().difference(_lastMove) > const Duration(milliseconds: 300)) {
             cursor = ui.Offset((m['x'] as num).toDouble(), (m['y'] as num).toDouble());
           }
+        case 'shape':
+          pointerHidden = m['hidden'] == true;
+          if (m['png'] != null) _decodePointer(m);
         case 'info':
           screen = ui.Size((m['w'] as num).toDouble(), (m['h'] as num).toDouble());
           monitor = m['mon'];
@@ -74,6 +82,21 @@ class RemoteSession extends ChangeNotifier {
       _next = d;
       if (!_decoding) _decode();
     }
+  }
+
+  Future<void> _decodePointer(Map<String, dynamic> m) async {
+    final turn = ++_shapes;
+    try {
+      final codec = await ui.instantiateImageCodec(base64Decode(m['png']));
+      final img = (await codec.getNextFrame()).image;
+      codec.dispose();
+      if (_closed || turn != _shapes) return img.dispose();
+      final old = pointer;
+      double d(String k) => (m[k] as num).toDouble();
+      pointer = (image: img, size: ui.Size(d('w'), d('h')), hot: ui.Offset(d('hx'), d('hy')));
+      old?.image.dispose();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> _decode() async {
@@ -135,6 +158,7 @@ class RemoteSession extends ChangeNotifier {
     _retry?.cancel();
     _ws?.close();
     frame?.dispose();
+    pointer?.image.dispose();
     super.dispose();
   }
 }

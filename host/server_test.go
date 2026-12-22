@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,11 +26,14 @@ type fake struct {
 	power  []string
 }
 
-func (f *fake) Monitors() []Monitor      { return []Monitor{{0, 0, 640, 400, true}} }
-func (f *fake) NewGrabber() Grabber      { return f }
-func (f *fake) Close()                   {}
-func (f *fake) Cursor() (int, int, bool) { return 320, 200, true }
-func (f *fake) Locked() bool             { return false }
+func (f *fake) Monitors() []Monitor { return []Monitor{{0, 0, 640, 400, true}} }
+func (f *fake) NewGrabber() Grabber { return f }
+func (f *fake) Close()              {}
+func (f *fake) Cursor() Cursor      { return Cursor{320, 200, 7, true} }
+func (f *fake) CursorShape(uintptr, Monitor) (Shape, error) {
+	return Shape{[]byte("p"), 32, 32, 1, 2}, nil
+}
+func (f *fake) Locked() bool { return false }
 func (f *fake) Grab(m Monitor) (Shot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -212,6 +216,26 @@ func TestScaleKeepsNeutralGrey(t *testing.T) {
 	for _, v := range []uint8{c.R, c.G, c.B} {
 		if v < 126 || v > 130 {
 			t.Fatal(c)
+		}
+	}
+}
+
+func TestShapeRecoversTransparency(t *testing.T) {
+	// clear, solid red, half-transparent white, inverting
+	black := []byte{0, 0, 0, 0, 0, 0, 200, 0, 128, 128, 128, 0, 255, 255, 255, 0}
+	white := []byte{255, 255, 255, 0, 0, 0, 200, 0, 255, 255, 255, 0, 0, 0, 0, 0}
+	raw, err := shapePNG(black, white, 4, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []color.NRGBA{{}, {200, 0, 0, 255}, {255, 255, 255, 128}, {0, 0, 0, 255}}
+	for x, w := range want {
+		if got := color.NRGBAModel.Convert(img.At(x, 0)).(color.NRGBA); got != w {
+			t.Errorf("pixel %d: %v, want %v", x, got, w)
 		}
 	}
 }

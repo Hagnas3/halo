@@ -19,10 +19,10 @@ bool get _phone => phoneOverride ?? (Platform.isAndroid || Platform.isIOS);
 /// The PC's screen, full size. Fingers work like a laptop trackpad, or touch
 /// the screen directly. A real mouse and keyboard pass straight through.
 class RemoteView extends StatefulWidget {
-  const RemoteView(this.store, {super.key});
-  final Store store;
+  const RemoteView(this.pc, {super.key});
+  final Pc pc;
 
-  static Route<void> route(Store s) => PageRouteBuilder(
+  static Route<void> route(Pc s) => PageRouteBuilder(
         transitionDuration: kCalm,
         reverseTransitionDuration: const Duration(milliseconds: 320),
         pageBuilder: (_, _, _) => RemoteView(s),
@@ -37,11 +37,24 @@ class RemoteView extends StatefulWidget {
 }
 
 class _RemoteViewState extends State<RemoteView> {
-  late final RemoteSession s = RemoteSession(widget.store.link!)..open();
+  late final RemoteSession s = RemoteSession(widget.pc.link)..open();
   final _keys = FocusNode(), _typeFocus = FocusNode();
   final _type = TextEditingController(text: _blank);
-  bool _direct = !_phone, _typing = false, _hint = _phone;
+  bool _direct = !_phone, _typing = false;
+  String _hint = '';
+  bool _hintOn = false;
   Timer? _hintOff;
+
+  void _say(String text) {
+    _hintOff?.cancel();
+    _hintOff = Timer(const Duration(seconds: 6), () => setState(() => _hintOn = false));
+    setState(() {
+      _hint = text;
+      _hintOn = true;
+    });
+  }
+
+  String get _touchHelp => _direct ? 'Tap to click. Hold for a right click.' : 'Slide to move, tap to click. Two fingers scroll, pinch zooms.';
   final Set<String> _sticky = {};
 
   // Two invisible characters, so a backspace on the phone always has
@@ -56,7 +69,7 @@ class _RemoteViewState extends State<RemoteView> {
   void initState() {
     super.initState();
     if (_phone) {
-      _hintOff = Timer(const Duration(seconds: 7), () => setState(() => _hint = false));
+      _say(_touchHelp);
       WakelockPlus.enable().ignore();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
@@ -325,22 +338,25 @@ class _RemoteViewState extends State<RemoteView> {
                       ),
                     ),
                     SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(padding: const EdgeInsets.all(12), child: _bar(context, t)))),
-                    if (_phone)
-                      IgnorePointer(
-                        child: AnimatedOpacity(
-                          duration: kCalm,
-                          opacity: _hint && s.frame != null ? 1 : 0,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.all(32),
-                              child: MorphText(
-                                _direct ? 'Tap to click. Hold for a right click.' : 'Slide to move, tap to click. Two fingers scroll, pinch zooms.',
-                                style: Type.note(context).copyWith(fontSize: 15), align: TextAlign.center),
+                    IgnorePointer(
+                      child: AnimatedOpacity(
+                        duration: kCalm,
+                        opacity: _hintOn && s.frame != null ? 1 : 0,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: t.raised.withValues(alpha: .92), borderRadius: BorderRadius.circular(16)),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                child: Text(_hint, style: Type.note(context).copyWith(color: t.ink), textAlign: TextAlign.center),
+                              ),
                             ),
                           ),
                         ),
                       ),
+                    ),
                     // The phone's keyboard needs a real field to type into.
                     if (_phone)
                       Positioned(
@@ -377,14 +393,25 @@ class _RemoteViewState extends State<RemoteView> {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           _tool(Icons.close, 'Close', () => Navigator.of(context).pop()),
           _tool(Icons.keyboard_outlined, 'Keyboard', _toggleTyping, on: _typing),
-          if (_phone) _tool(_direct ? Icons.touch_app_outlined : Icons.mouse_outlined, _direct ? 'Touch the screen' : 'Trackpad', () => setState(() {
-                _direct = !_direct;
-                _hint = true;
-                _hintOff?.cancel();
-                _hintOff = Timer(const Duration(seconds: 7), () => setState(() => _hint = false));
-              })),
+          if (_phone) _tool(_direct ? Icons.touch_app_outlined : Icons.mouse_outlined, _direct ? 'Touch the screen' : 'Trackpad', () {
+            _direct = !_direct;
+            _say(_touchHelp);
+          }),
           if (s.monitors > 1) _tool(Icons.monitor, 'Next screen', () => s.setView(mon: (s.monitor + 1) % s.monitors)),
-          _tool(s.maxWidth > 1600 ? Icons.hd : Icons.hd_outlined, s.maxWidth > 1600 ? 'Full detail' : 'Balanced detail', () => s.setView(width: s.maxWidth > 1600 ? 1600 : 3840), on: s.maxWidth > 1600),
+          Press(
+            label: 'Sharp picture',
+            onTap: () {
+              final sharp = s.maxWidth <= 1600;
+              s.setView(width: sharp ? 3840 : 1600);
+              _say(sharp ? 'Sharp: full resolution. Best on fast Wi-Fi.' : 'Smooth: smaller picture, quicker response.');
+            },
+            child: Container(
+              height: 46,
+              padding: const EdgeInsets.only(left: 6, right: 16),
+              alignment: Alignment.center,
+              child: MorphText(s.maxWidth > 1600 ? 'Sharp' : 'Smooth', style: Type.label(context).copyWith(fontSize: 14, color: t.ink)),
+            ),
+          ),
         ]),
       );
 
@@ -434,15 +461,22 @@ class _ScreenPainter extends CustomPainter {
     if (img == null) return;
     canvas.clipRect(Offset.zero & size);
     canvas.drawImageRect(img, Offset.zero & Size(img.width.toDouble(), img.height.toDouble()), rect, Paint()..filterQuality = FilterQuality.medium);
-    final p = Offset(rect.left + s.cursor.dx * rect.width, rect.top + s.cursor.dy * rect.height);
+    if (s.pointerHidden) return;
+    // The pointer is part of the PC's screen, so it scales with it.
+    final k = rect.width / s.screen.width;
+    canvas.translate(rect.left + s.cursor.dx * rect.width, rect.top + s.cursor.dy * rect.height);
+    canvas.scale(k);
+    if (s.pointer case final p?) {
+      canvas.drawImageRect(p.image, Offset.zero & Size(p.image.width.toDouble(), p.image.height.toDouble()), -p.hot & p.size, Paint()..filterQuality = FilterQuality.medium);
+      return;
+    }
     final arrow = Path()
-      ..moveTo(p.dx, p.dy)
-      ..relativeLineTo(0, 17)
-      ..relativeLineTo(4.2, -3.8)
-      ..relativeLineTo(3, 6.6)
-      ..relativeLineTo(2.8, -1.3)
-      ..relativeLineTo(-2.9, -6.4)
-      ..relativeLineTo(5.4, -.4)
+      ..lineTo(0, 17)
+      ..lineTo(4.2, 13.2)
+      ..lineTo(7.2, 19.8)
+      ..lineTo(10, 18.5)
+      ..lineTo(7.1, 12.1)
+      ..lineTo(12.5, 11.7)
       ..close();
     canvas.drawPath(arrow, Paint()..color = Colors.white);
     canvas.drawPath(arrow, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.2..strokeJoin = StrokeJoin.round..color = Colors.black);

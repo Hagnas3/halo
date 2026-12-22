@@ -42,6 +42,17 @@ var (
 	pDeleteObject       = gdi32.NewProc("DeleteObject")
 	pBitBlt             = gdi32.NewProc("BitBlt")
 
+	pGetIconInfo      = user32.NewProc("GetIconInfo")
+	pCopyIcon         = user32.NewProc("CopyIcon")
+	pDestroyIcon      = user32.NewProc("DestroyIcon")
+	pLoadCursor       = user32.NewProc("LoadCursorW")
+	pDrawIconEx       = user32.NewProc("DrawIconEx")
+	pMonitorFromPoint = user32.NewProc("MonitorFromPoint")
+	pMetricsForDpi    = user32.NewProc("GetSystemMetricsForDpi")
+	pGetObject        = gdi32.NewProc("GetObjectW")
+	pGdiFlush         = gdi32.NewProc("GdiFlush")
+	pGetDpiForMonitor = windows.NewLazySystemDLL("shcore.dll").NewProc("GetDpiForMonitor")
+
 	pSetSuspendState = powrprof.NewProc("SetSuspendState")
 	pWTSDisconnect   = wtsapi32.NewProc("WTSDisconnectSession")
 )
@@ -185,7 +196,7 @@ func (g *gdiGrabber) Grab(m Monitor) (Shot, error) {
 	return Shot{Pix: g.pix, W: m.W, H: m.H}, nil
 }
 
-func (winScreen) Cursor() (int, int, bool) {
+func (winScreen) Cursor() Cursor {
 	ci := struct {
 		Size, Flags uint32
 		Cursor      uintptr
@@ -193,7 +204,117 @@ func (winScreen) Cursor() (int, int, bool) {
 	}{}
 	ci.Size = uint32(unsafe.Sizeof(ci))
 	ok, _, _ := pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
-	return int(ci.X), int(ci.Y), ok != 0
+	c := Cursor{X: int(ci.X), Y: int(ci.Y), OK: ok != 0}
+	if ci.Flags&1 != 0 { // CURSOR_SHOWING
+		c.ID = ci.Cursor
+	}
+	return c
+}
+
+type iconInfo struct {
+	Icon        int32
+	HotX, HotY  uint32
+	Mask, Color uintptr
+}
+
+type bitmap struct {
+	Type, W, H, Stride int32
+	Planes, Bits       uint16
+	Data               uintptr
+}
+
+// CursorShape reads the pointer image by drawing it on black and on white:
+// where the two agree it is solid, and where they differ it is see-through.
+func (winScreen) CursorShape(id uintptr, m Monitor) (Shape, error) {
+	// Work on a copy, because the pointer belongs to another program. If that
+	// fails, the standard arrow at least has the right look and size.
+	if h, _, _ := pCopyIcon.Call(id); h != 0 {
+		defer pDestroyIcon.Call(h)
+		id = h
+	} else {
+		id, _, _ = pLoadCursor.Call(0, 32512 /* IDC_ARROW */)
+	}
+	var ii iconInfo
+	if ok, _, err := pGetIconInfo.Call(id, uintptr(unsafe.Pointer(&ii))); ok == 0 {
+		return Shape{}, fmt.Errorf("GetIconInfo: %w", err)
+	}
+	defer pDeleteObject.Call(ii.Mask)
+	defer pDeleteObject.Call(ii.Color)
+	var bm bitmap
+	src := ii.Color
+	if src == 0 {
+		src = ii.Mask
+	}
+	if n, _, err := pGetObject.Call(src, unsafe.Sizeof(bm), uintptr(unsafe.Pointer(&bm))); n == 0 {
+		return Shape{}, fmt.Errorf("GetObject: %w", err)
+	}
+	w, h := int(bm.W), int(bm.H)
+	if ii.Color == 0 {
+		h /= 2 // black-and-white pointers stack two masks
+	}
+	if w <= 0 || h <= 0 || w > 512 || h > 512 {
+		return Shape{}, errors.New("odd pointer size")
+	}
+
+	screen, _, _ := pGetDC.Call(0)
+	defer pReleaseDC.Call(0, screen)
+	dc, _, _ := pCreateCompatibleDC.Call(screen)
+	defer pDeleteDC.Call(dc)
+	bi := bitmapInfo{Size: 40, Width: int32(w), Height: -int32(h), Planes: 1, Bits: 32}
+	var bits unsafe.Pointer
+	dib, _, err := pCreateDIBSection.Call(screen, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if dib == 0 || bits == nil {
+		return Shape{}, fmt.Errorf("CreateDIBSection: %w", err)
+	}
+	defer pDeleteObject.Call(dib)
+	old, _, _ := pSelectObject.Call(dc, dib)
+	defer pSelectObject.Call(dc, old)
+	pix := unsafe.Slice((*byte)(bits), w*h*4)
+	draw := func(bg byte) ([]byte, error) {
+		for i := range pix {
+			pix[i] = bg
+		}
+		if ok, _, err := pDrawIconEx.Call(dc, 0, 0, id, uintptr(w), uintptr(h), 0, 0, 3 /* DI_NORMAL */); ok == 0 {
+			return nil, fmt.Errorf("DrawIconEx: %w", err)
+		}
+		pGdiFlush.Call()
+		return append([]byte(nil), pix...), nil
+	}
+	black, err := draw(0)
+	if err != nil {
+		return Shape{}, err
+	}
+	white, err := draw(255)
+	if err != nil {
+		return Shape{}, err
+	}
+	png, err := shapePNG(black, white, w, h)
+	if err != nil {
+		return Shape{}, err
+	}
+
+	// Windows enlarges pointers on scaled displays without changing the image.
+	sh := Shape{PNG: png, W: w, H: h, HX: int(ii.HotX), HY: int(ii.HotY)}
+	if want := cursorSize(m); want > w {
+		sh.W, sh.H = want, h*want/w
+		sh.HX, sh.HY = sh.HX*want/w, sh.HY*want/w
+	}
+	return sh, nil
+}
+
+// cursorSize is the normal pointer width on the monitor, or 0 if unknown.
+func cursorSize(m Monitor) int {
+	if pGetDpiForMonitor.Find() != nil || pMetricsForDpi.Find() != nil {
+		return 0
+	}
+	center := uint64(uint32(int32(m.X+m.W/2))) | uint64(uint32(int32(m.Y+m.H/2)))<<32
+	mon, _, _ := pMonitorFromPoint.Call(uintptr(center), 2)
+	var dx, dy uint32
+	if hr, _, _ := pGetDpiForMonitor.Call(mon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); hr != 0 || dx == 0 {
+		return 0
+	}
+	n, _, _ := pMetricsForDpi.Call(13 /* SM_CXCURSOR */, uintptr(dx))
+	return int(int32(n))
 }
 
 // input mirrors INPUT on 64-bit Windows (40 bytes).
