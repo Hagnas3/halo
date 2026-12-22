@@ -2,4 +2,4 @@
 const appVersion = '1.1.0';
 
 /// The GitHub project whose releases the app updates from.
-const updateRepo = 'OWNER/halo';
+const updateRepo = 'Hagnas3/halo';

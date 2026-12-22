@@ -15,6 +15,12 @@ A personal app for phone and desktop. Its first section turns your PC on and con
 
 The Android app is signed with the debug key of the computer that built it. To update over an earlier install, build with the same `~/.android/debug.keystore`.
 
+## Releasing an update
+
+1. Raise the version in `app/pubspec.yaml` (both numbers) and `app/lib/version.dart`.
+2. Build the APK with the same signing key as before, or phones will refuse it.
+3. Publish a GitHub release tagged `v<version>` with the file `Halo.apk`. The app's **Settings > Check for updates** finds it, checks its SHA-256 against GitHub's, and installs it.
+
 ## Turning the PC on
 
 The ESP32 must keep power while the PC is off. Many motherboards keep some USB ports powered; otherwise use a phone charger.
@@ -46,6 +52,6 @@ On Linux or macOS, `halo-host run` serves a drawn test screen, for working on th
 
 ## Known limits
 
-- One PC per phone for now. No sound, clipboard or file transfer yet.
+- No sound, clipboard or file transfer yet.
 - Some full-screen games show a black picture. Borderless window mode helps.
 - Ctrl+Alt+Del can't be sent.
