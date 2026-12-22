@@ -1,0 +1,128 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+import 'pairing.dart';
+
+class HostError implements Exception {
+  HostError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Talks to the helper on the PC. Every connection checks the certificate from
+/// the pairing code, so another device can't pretend to be the PC.
+class PcLink {
+  PcLink(this.pc);
+  final Pairing pc;
+  String? _good; // the address that worked last
+
+  late final HttpClient client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+    ..connectionTimeout = const Duration(seconds: 3)
+    ..badCertificateCallback = (cert, _, _) => sha256.convert(cert.der).toString() == pc.fingerprint;
+
+  Map<String, String> get _auth => {'authorization': 'Bearer ${pc.token}'};
+
+  Future<dynamic> _call(String addr, String method, String path, [Object? body, Duration limit = const Duration(seconds: 5)]) async {
+    final r = await client.openUrl(method, Uri(scheme: 'https', host: addr, port: pc.port, path: path)).timeout(limit);
+    _auth.forEach(r.headers.set);
+    if (body != null) {
+      r.headers.contentType = ContentType.json;
+      r.write(jsonEncode(body));
+    }
+    final res = await r.close().timeout(limit);
+    final text = await utf8.decodeStream(res).timeout(limit);
+    if (res.statusCode == 401) throw HostError('This PC no longer accepts the pairing. Pair again.');
+    if (res.statusCode != 200) throw HostError(text.trim());
+    return jsonDecode(text);
+  }
+
+  /// Tries every known address at once and returns the first status, or null.
+  Future<Map<String, dynamic>?> status() async {
+    final good = _good;
+    if (good != null) {
+      try {
+        return await _call(good, 'GET', '/v1/status', null, const Duration(seconds: 3));
+      } catch (_) {
+        _good = null;
+      }
+    }
+    final won = Completer<Map<String, dynamic>?>();
+    Future<void> attempt(String a) async {
+      try {
+        final s = await _call(a, 'GET', '/v1/status', null, const Duration(seconds: 3));
+        if (!won.isCompleted) {
+          _good = a;
+          won.complete(s);
+        }
+      } catch (_) {}
+    }
+
+    unawaited(Future.wait([
+      for (final a in pc.addrs) attempt(a),
+      discover().then((a) async {
+        if (a == null || pc.addrs.contains(a)) return;
+        await attempt(a);
+        if (_good == a) pc.addrs = [a, ...pc.addrs];
+      }),
+    ]).then((_) {
+      if (!won.isCompleted) won.complete(null);
+    }));
+    return won.future;
+  }
+
+  /// Finds the PC on this network after its address has changed.
+  Future<String?> discover() async {
+    RawDatagramSocket? s;
+    try {
+      s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      s.broadcastEnabled = true;
+      final found = Completer<String?>();
+      s.listen((_) {
+        final d = s?.receive();
+        if (d != null && !found.isCompleted && utf8.decode(d.data, allowMalformed: true) == 'halo!${pc.id}') found.complete(d.address.address);
+      }, onError: (_) {});
+      s.send(utf8.encode('halo?${pc.id}'), InternetAddress('255.255.255.255'), pc.port);
+      return await found.future.timeout(const Duration(milliseconds: 1200), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    } finally {
+      s?.close();
+    }
+  }
+
+  Future<String> _address() async {
+    if (_good == null) await status();
+    return _good ?? (throw HostError('Your PC isn\'t reachable from here.'));
+  }
+
+  Future<void> power(String action) async => _call(await _address(), 'POST', '/v1/power', {'action': action});
+  Future<String> pairingCode() async => (await _call(await _address(), 'GET', '/v1/pairing'))['code'];
+  Future<List<Map<String, dynamic>>> espPorts() async => ((await _call(await _address(), 'GET', '/v1/esp/ports')) as List).cast();
+  Future<void> espSetup(Map<String, dynamic> settings) async => _call(await _address(), 'POST', '/v1/esp/setup', settings, const Duration(seconds: 50));
+
+  Future<WebSocket> stream() async {
+    final a = await _address();
+    return WebSocket.connect('wss://$a:${pc.port}/v1/ws', headers: _auth, customClient: client, compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 6));
+  }
+
+  /// Sends Wake-on-LAN straight from this device. It only helps at home, and
+  /// costs nothing when it doesn't.
+  Future<void> wakeDirect() async {
+    try {
+      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      s.broadcastEnabled = true;
+      for (final m in pc.macs) {
+        final b = m.split(':').map((x) => int.parse(x, radix: 16)).toList();
+        if (b.length == 6) s.send([...List.filled(6, 255), for (var i = 0; i < 16; i++) ...b], InternetAddress('255.255.255.255'), 9);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      s.close();
+    } catch (_) {}
+  }
+
+  void close() => client.close(force: true);
+}

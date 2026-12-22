@@ -1,0 +1,49 @@
+# Halo
+
+A personal app for phone and desktop. Its first section turns your PC on and controls it from your phone.
+
+- `app/` Flutter app (Android, iOS, Windows, macOS, Linux). Add a section in `app/lib/sections.dart`.
+- `host/` Go helper that runs on the Windows PC: screen, mouse, keyboard and power.
+- `firmware/` ESP32 power switch (PlatformIO).
+
+## Set up
+
+1. **Build.** On the PC, run `powershell -ExecutionPolicy Bypass -File build.ps1`. Results go to `dist/`. Flutter must be 3.47 or newer (`flutter upgrade`).
+2. **PC.** Open `dist/Halo for Windows/halo.exe`, choose **Set up this PC** and allow the Windows prompt.
+3. **ESP32.** In `firmware/`, run `pio run -e esp32 -t upload` (or `esp32s3`, `esp32c3`). Then choose **Set up the ESP32** in Halo on the PC.
+4. **Phone.** Install `dist/Halo.apk` and scan the code. Pair after the ESP32 step, because the code carries its key.
+
+## Turning the PC on
+
+The ESP32 must keep power while the PC is off. Many motherboards keep some USB ports powered; otherwise use a phone charger.
+
+- **Network signal (Wake-on-LAN).** No wiring. The PC needs a network cable, Wake-on-LAN enabled in the BIOS and in the network adapter's settings, and Windows Fast Startup turned off.
+- **Power button wire.** Works with any PC. An optocoupler (such as a PC817 with a 330 Ω resistor on the ESP32 side) or a relay goes across the motherboard's two PWR_SW pins, next to the case button. Never connect an ESP32 pin straight to the motherboard.
+
+Before it acts, the ESP32 asks whether the PC is already awake, because pressing the button of a running PC puts it to sleep.
+
+## Away from home
+
+Turning on works anywhere: phone and ESP32 meet at an MQTT broker (`broker.hivemq.com` unless changed). To see and control the screen, install Tailscale on the PC and phone, and add the PC's Tailscale name in Halo's Settings. Don't forward the port on your router.
+
+## Security
+
+- The pairing code gives full control of the PC. Treat it like a password.
+- The phone pins the helper's certificate and sends a 256-bit token. All traffic is encrypted.
+- ESP32 commands are signed, expire after 90 seconds and run once. The broker can see when a command is sent, but can't forge one.
+- The firewall rule accepts only the local network and Tailscale addresses.
+- The helper runs as SYSTEM, which Windows requires for showing the sign-in screen.
+
+## Tests
+
+    cd host && go test ./...
+    cd app && HALO_HOST_BIN=/path/to/halo-host flutter test
+    cd firmware && g++ -std=c++17 test/protocol_test.cpp -lcrypto -o t && ./t
+
+On Linux or macOS, `halo-host run` serves a drawn test screen, for working on the app without Windows.
+
+## Known limits
+
+- One PC per phone for now. No sound, clipboard or file transfer yet.
+- Some full-screen games show a black picture. Borderless window mode helps.
+- Ctrl+Alt+Del can't be sent.

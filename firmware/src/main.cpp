@@ -1,0 +1,243 @@
+// Halo power switch for ESP32. It turns the PC on with a Wake-on-LAN packet or
+// by pressing the power button through a relay or optocoupler.
+//
+// Settings arrive over USB from the Halo desktop app, so there is nothing to
+// edit in this file.
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <WiFiUdp.h>
+#include <mbedtls/md.h>
+#include <time.h>
+
+#include "protocol.h"
+
+static std::string hexHmac(const std::string &key, const std::string &msg) {
+  uint8_t mac[32];
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t *)key.data(), key.size(),
+                  (const uint8_t *)msg.data(), msg.size(), mac);
+  static const char *digits = "0123456789abcdef";
+  std::string out;
+  for (uint8_t b : mac) {
+    out += digits[b >> 4];
+    out += digits[b & 15];
+  }
+  return out;
+}
+
+struct Settings {
+  String ssid, pass, id, key, host, method, macs, pc;
+  uint16_t port = 8883, pcPort = 47800;
+  int pin = -1;
+  bool ready() const { return ssid.length() && id.length() && key.length(); }
+};
+
+static Settings cfg;
+static Preferences prefs;
+static WiFiClientSecure net;
+static PubSubClient mqtt(net);
+static halo::Gate gate(hexHmac);
+static String cmdTopic, stateTopic, line;
+static uint32_t nextConnect = 0, nextState = 0;
+
+static bool clockReady() { return time(nullptr) > 1700000000; }
+
+static void loadSettings() {
+  prefs.begin("halo", true);
+  cfg.ssid = prefs.getString("ssid");
+  cfg.pass = prefs.getString("pass");
+  cfg.id = prefs.getString("id");
+  cfg.key = prefs.getString("key");
+  cfg.host = prefs.getString("host");
+  cfg.port = prefs.getUShort("port", 8883);
+  cfg.method = prefs.getString("method", "wol");
+  cfg.macs = prefs.getString("macs");
+  cfg.pc = prefs.getString("pc");
+  cfg.pcPort = prefs.getUShort("pcport", 47800);
+  cfg.pin = prefs.getInt("pin", -1);
+  prefs.end();
+}
+
+static void saveSettings() {
+  prefs.begin("halo", false);
+  prefs.putString("ssid", cfg.ssid);
+  prefs.putString("pass", cfg.pass);
+  prefs.putString("id", cfg.id);
+  prefs.putString("key", cfg.key);
+  prefs.putString("host", cfg.host);
+  prefs.putUShort("port", cfg.port);
+  prefs.putString("method", cfg.method);
+  prefs.putString("macs", cfg.macs);
+  prefs.putString("pc", cfg.pc);
+  prefs.putUShort("pcport", cfg.pcPort);
+  prefs.putInt("pin", cfg.pin);
+  prefs.end();
+}
+
+static void applySettings() {
+  gate.setKey(cfg.key.c_str());
+  cmdTopic = "halo/" + cfg.id + "/cmd";
+  stateTopic = "halo/" + cfg.id + "/state";
+  if (cfg.method == "button" && cfg.pin >= 0) {
+    digitalWrite(cfg.pin, LOW);  // set the level first, so the pin never pulses
+    pinMode(cfg.pin, OUTPUT);
+  }
+  mqtt.setServer(cfg.host.c_str(), cfg.port);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
+}
+
+static void publishState(const char *what, const std::string &nonce) {
+  if (!clockReady()) return;
+  mqtt.publish(stateTopic.c_str(), gate.state(what, time(nullptr), nonce).c_str(), true);
+}
+
+static IPAddress broadcastAddress() {
+  IPAddress ip = WiFi.localIP(), mask = WiFi.subnetMask(), all;
+  for (int i = 0; i < 4; i++) all[i] = ip[i] | (uint8_t)~mask[i];
+  return all;
+}
+
+// Asks the Halo helper on the PC whether it is running. Pressing the power
+// button of a PC that is already on would put it to sleep.
+static bool pcAwake() {
+  WiFiUDP udp;
+  if (!cfg.pc.length() || !udp.begin(47801)) return false;
+  String ask = "halo?" + cfg.pc, want = "halo!" + cfg.pc;
+  bool awake = false;
+  for (int i = 0; i < 3 && !awake; i++) {
+    udp.beginPacket(broadcastAddress(), cfg.pcPort);
+    udp.print(ask);
+    udp.endPacket();
+    for (uint32_t t = millis(); millis() - t < 400 && !awake; delay(10))
+      if (udp.parsePacket() > 0) awake = udp.readString() == want;
+  }
+  udp.stop();
+  return awake;
+}
+
+static bool sendWake() {
+  WiFiUDP udp;
+  IPAddress all = broadcastAddress();
+  bool sent = false;
+  for (int round = 0; round < 3; round++) {
+    for (int from = 0; from < (int)cfg.macs.length(); from += 18) {
+      uint8_t packet[102];
+      if (!halo::magicPacket(cfg.macs.substring(from, from + 17).c_str(), packet)) continue;
+      udp.beginPacket(all, 9);
+      udp.write(packet, sizeof packet);
+      sent |= udp.endPacket() == 1;
+    }
+    delay(100);
+  }
+  return sent;
+}
+
+static bool pressButton(uint32_t ms) {
+  if (cfg.pin < 0) return false;
+  digitalWrite(cfg.pin, HIGH);
+  delay(ms);
+  digitalWrite(cfg.pin, LOW);
+  return true;
+}
+
+static void onMessage(char *, uint8_t *data, unsigned int len) {
+  if (!clockReady()) return;
+  halo::Command c = gate.open(std::string((char *)data, len), time(nullptr));
+  if (!c.ok) return;
+  if (c.action == "on" && pcAwake()) {
+    publishState("already", c.nonce);
+    return;
+  }
+  bool ok = false;
+  if (c.action == "ping") ok = true;
+  if (c.action == "on") ok = cfg.method == "button" ? pressButton(300) : sendWake();
+  // Holding the button for six seconds forces a frozen PC off.
+  if (c.action == "off") ok = cfg.method == "button" && pressButton(6000);
+  publishState(ok ? "done" : "fail", c.nonce);
+}
+
+static void readUsb() {
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch != '\n') {
+      if (line.length() < 1024) line += ch;
+      continue;
+    }
+    JsonDocument d;
+    bool bad = deserializeJson(d, line) || d["halo"] != 1;
+    line = "";
+    if (bad) continue;
+    Settings n;
+    n.ssid = d["ssid"].as<String>();
+    n.pass = d["pass"].as<String>();
+    n.id = d["id"].as<String>();
+    n.key = d["key"].as<String>();
+    n.method = d["method"].as<String>();
+    n.macs = d["macs"].as<String>();
+    n.pc = d["pc"].as<String>();
+    n.pcPort = d["pcport"] | 47800;
+    n.pin = d["pin"] | -1;
+    String broker = d["broker"].as<String>();
+    int colon = broker.lastIndexOf(':');
+    n.host = colon > 0 ? broker.substring(0, colon) : broker;
+    n.port = colon > 0 ? broker.substring(colon + 1).toInt() : 8883;
+    if (n.method == "button" && (n.pin < 0 || !digitalPinCanOutput(n.pin))) {
+      Serial.println("HALO ERR that pin can't be used as an output");
+      continue;
+    }
+    mqtt.disconnect();
+    WiFi.disconnect();
+    cfg = n;
+    applySettings();
+    uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 25000) delay(100);
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.println("HALO ERR couldn't join that Wi-Fi network (it must be 2.4 GHz)");
+      loadSettings();
+      if (cfg.ready()) applySettings();
+      continue;
+    }
+    saveSettings();
+    Serial.println("HALO OK");
+  }
+}
+
+void setup() {
+  Serial.setRxBufferSize(1024);
+  Serial.begin(115200);
+  // Commands are signed and state is signed, so the broker is not trusted with
+  // anything. That is why its certificate isn't checked here.
+  net.setInsecure();
+  mqtt.setCallback(onMessage);
+  mqtt.setBufferSize(512);
+  mqtt.setKeepAlive(30);
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
+  loadSettings();
+  if (cfg.ready()) applySettings();
+}
+
+void loop() {
+  readUsb();
+  if (cfg.ready() && WiFi.status() == WL_CONNECTED) {
+    if (mqtt.connected()) {
+      mqtt.loop();
+      if ((int32_t)(millis() - nextState) >= 0) {
+        nextState = millis() + 30000;
+        publishState("online", "");
+      }
+    } else if ((int32_t)(millis() - nextConnect) >= 0) {
+      nextConnect = millis() + 5000;
+      String client = "halo-" + cfg.id + "-" + String((uint32_t)esp_random(), HEX);
+      if (mqtt.connect(client.c_str())) {
+        mqtt.subscribe(cmdTopic.c_str(), 1);
+        nextState = millis();
+      }
+    }
+  }
+  delay(5);
+}

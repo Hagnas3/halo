@@ -1,0 +1,228 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+type fake struct {
+	mu     sync.Mutex
+	pix    []byte
+	events []Event
+	power  []string
+}
+
+func (f *fake) Monitors() []Monitor      { return []Monitor{{0, 0, 640, 400, true}} }
+func (f *fake) NewGrabber() Grabber      { return f }
+func (f *fake) Close()                   {}
+func (f *fake) Cursor() (int, int, bool) { return 320, 200, true }
+func (f *fake) Locked() bool             { return false }
+func (f *fake) Grab(m Monitor) (Shot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return Shot{append([]byte(nil), f.pix...), 640, 400}, nil
+}
+func (f *fake) Input(m Monitor, e Event) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, e)
+	return nil
+}
+func (f *fake) Power(a string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.power = append(f.power, a)
+	return nil
+}
+func (f *fake) fill(r, g, b byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pix = bytes.Repeat([]byte{b, g, r, 255}, 640*400)
+}
+
+func start(t *testing.T) (*fake, *Config, *httptest.Server) {
+	f := &fake{}
+	f.fill(200, 40, 40)
+	cfg, err := loadConfig(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(newServer(cfg, f).handler())
+	t.Cleanup(ts.Close)
+	return f, cfg, ts
+}
+
+func dial(t *testing.T, cfg *Config, ts *httptest.Server) *websocket.Conn {
+	c, _, err := websocket.Dial(context.Background(), ts.URL+"/v1/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + cfg.Token}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetReadLimit(8 << 20)
+	t.Cleanup(func() { c.CloseNow() })
+	return c
+}
+
+func nextFrame(t *testing.T, c *websocket.Conn, wait time.Duration) (uint32, []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	for {
+		k, b, err := c.Read(ctx)
+		if err != nil {
+			return 0, nil
+		}
+		if k == websocket.MessageBinary {
+			return binary.BigEndian.Uint32(b), b[8:]
+		}
+	}
+}
+
+func say(t *testing.T, c *websocket.Conn, s string) {
+	if err := c.Write(context.Background(), websocket.MessageText, []byte(s)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEveryRouteNeedsTheToken(t *testing.T) {
+	_, _, ts := start(t)
+	for _, p := range []string{"/v1/status", "/v1/ws", "/v1/esp/ports"} {
+		for _, h := range []string{"", "Bearer ", "Bearer wrong"} {
+			r, _ := http.NewRequest("GET", ts.URL+p, nil)
+			r.Header.Set("Authorization", h)
+			res, err := http.DefaultClient.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.StatusCode != 401 {
+				t.Errorf("%s with %q: %d", p, h, res.StatusCode)
+			}
+		}
+	}
+}
+
+func TestStreamSendsOnlyChangesAndWaitsForAcks(t *testing.T) {
+	f, cfg, ts := start(t)
+	c := dial(t, cfg, ts)
+	seq, jpg := nextFrame(t, c, 2*time.Second)
+	img, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil || img.Bounds().Dx() != 640 {
+		t.Fatal("bad first frame", err)
+	}
+	r, g, b, _ := img.At(300, 200).RGBA()
+	if r>>8 < 190 || g>>8 > 50 || b>>8 > 50 {
+		t.Fatalf("colour is wrong: %d %d %d", r>>8, g>>8, b>>8)
+	}
+	// Never acknowledged: at most two frames may be outstanding.
+	f.fill(0, 200, 0)
+	if s, _ := nextFrame(t, c, 2*time.Second); s != seq+1 {
+		t.Fatal("no second frame")
+	}
+	f.fill(0, 0, 200)
+	say(t, c, `{"t":"ack","seq":1}`)
+	say(t, c, `{"t":"ack","seq":2}`)
+	if s, _ := nextFrame(t, c, 2*time.Second); s != seq+2 {
+		t.Fatal("stream did not resume after acks")
+	}
+}
+
+func TestStalledPhoneStopsTheStream(t *testing.T) {
+	f, cfg, ts := start(t)
+	c := dial(t, cfg, ts)
+	nextFrame(t, c, time.Second)
+	f.fill(1, 1, 1)
+	nextFrame(t, c, time.Second)
+	f.fill(250, 250, 250)
+	if _, b := nextFrame(t, c, 400*time.Millisecond); b != nil {
+		t.Fatal("sent a third frame without an ack")
+	}
+}
+
+func TestHeldButtonIsReleasedOnDisconnect(t *testing.T) {
+	f, cfg, ts := start(t)
+	c := dial(t, cfg, ts)
+	say(t, c, `{"t":"btn","b":"l","d":true}`)
+	time.Sleep(100 * time.Millisecond)
+	c.CloseNow()
+	time.Sleep(200 * time.Millisecond)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n := len(f.events); n != 2 || f.events[1].D || f.events[1].B != "l" {
+		t.Fatalf("events: %+v", f.events)
+	}
+}
+
+func TestPowerAllowsOnlyKnownActions(t *testing.T) {
+	f, cfg, ts := start(t)
+	post := func(a string) int {
+		r, _ := http.NewRequest("POST", ts.URL+"/v1/power", strings.NewReader(`{"action":"`+a+`"}`))
+		r.Header.Set("Authorization", "Bearer "+cfg.Token)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode
+	}
+	if post("format") != 400 || post("sleep") != 200 {
+		t.Fatal("wrong status")
+	}
+	time.Sleep(600 * time.Millisecond)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.power) != 1 || f.power[0] != "sleep" {
+		t.Fatal(f.power)
+	}
+}
+
+func TestConfigSurvivesReload(t *testing.T) {
+	d := t.TempDir()
+	a, _ := loadConfig(d)
+	b, err := loadConfig(d)
+	if err != nil || a.Token != b.Token || a.fingerprint() != b.fingerprint() || len(a.fingerprint()) != 64 {
+		t.Fatal("config changed", err)
+	}
+}
+
+func TestEspReplies(t *testing.T) {
+	ok := awaitReply(bufio.NewReader(strings.NewReader("boot noise\r\nHALO OK\r\n")))
+	bad := awaitReply(bufio.NewReader(strings.NewReader("HALO ERR no wifi\n")))
+	none := awaitReply(bufio.NewReader(strings.NewReader("ets Jun  8 2016\n")))
+	if ok != nil || bad == nil || !strings.Contains(bad.Error(), "no wifi") || none == nil {
+		t.Fatal(ok, bad, none)
+	}
+}
+
+func TestScaleKeepsNeutralGrey(t *testing.T) {
+	s := Shot{bytes.Repeat([]byte{128, 128, 128, 255}, 1001*701), 1001, 701}
+	img := image.NewYCbCr(image.Rect(0, 0, 500, 350), image.YCbCrSubsampleRatio420)
+	scaleToYCbCr(s, img)
+	c := color.RGBAModel.Convert(img.At(499, 349)).(color.RGBA)
+	for _, v := range []uint8{c.R, c.G, c.B} {
+		if v < 126 || v > 130 {
+			t.Fatal(c)
+		}
+	}
+}
+
+func BenchmarkEncode1440p(b *testing.B) {
+	s := Shot{make([]byte, 2560*1440*4), 2560, 1440}
+	for i := range s.Pix {
+		s.Pix[i] = byte(i * 7 >> 5)
+	}
+	var e encoder
+	for b.Loop() {
+		e.encode(s, 1280, 70)
+	}
+}

@@ -1,0 +1,390 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// Grabber captures the screen for one viewer. The returned pixels are only
+// valid until the next Grab.
+type Grabber interface {
+	Grab(m Monitor) (Shot, error)
+	Close()
+}
+
+// Screen is the part that differs per operating system. Grabbers and Input
+// must run on goroutines locked to an OS thread.
+type Screen interface {
+	Monitors() []Monitor
+	NewGrabber() Grabber
+	Cursor() (x, y int, ok bool)
+	Input(m Monitor, e Event) error
+	Power(action string) error
+	Locked() bool
+}
+
+// Event is one message from the app.
+type Event struct {
+	T    string   `json:"t"`
+	X    float64  `json:"x"`
+	Y    float64  `json:"y"`
+	B    string   `json:"b"`
+	D    bool     `json:"d"`
+	S    string   `json:"s"`
+	K    []string `json:"k"`
+	Seq  uint32   `json:"seq"`
+	MaxW int      `json:"maxw"`
+	Mon  int      `json:"mon"`
+}
+
+type Server struct {
+	mu      sync.Mutex // guards cfg
+	cfg     *Config
+	screen  Screen
+	viewers atomic.Int32
+	started time.Time
+}
+
+func newServer(cfg *Config, s Screen) *Server {
+	return &Server{cfg: cfg, screen: s, started: time.Now()}
+}
+
+func (s *Server) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/status", s.status)
+	mux.HandleFunc("POST /v1/power", s.power)
+	mux.HandleFunc("GET /v1/ws", s.ws)
+	mux.HandleFunc("GET /v1/pairing", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		reply(w, map[string]string{"code": s.cfg.pairing()})
+	})
+	mux.HandleFunc("GET /v1/esp/ports", s.espPorts)
+	mux.HandleFunc("POST /v1/esp/setup", s.espSetup)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.Token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) listen(ctx context.Context) error {
+	cert, err := s.cfg.tls()
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", s.cfg.Port),
+		Handler:           s.handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		TLSConfig: &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+			NextProtos:   []string{"http/1.1"}, // websockets need HTTP/1.1
+		},
+	}
+	go s.discovery(ctx)
+	go func() {
+		<-ctx.Done()
+		srv.Close()
+	}()
+	err = srv.ListenAndServeTLS("", "")
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// discovery answers "where are you now?" broadcasts, so a changed IP address
+// does not require pairing again. The reply holds nothing secret, and the app
+// still checks the pinned certificate afterwards.
+func (s *Server) discovery(ctx context.Context) {
+	pc, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", s.cfg.Port))
+	if err != nil {
+		log.Print("discovery: ", err)
+		return
+	}
+	go func() {
+		<-ctx.Done()
+		pc.Close()
+	}()
+	buf := make([]byte, 256)
+	for {
+		n, from, err := pc.ReadFrom(buf)
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			continue // Windows reports ICMP resets here
+		}
+		if string(buf[:n]) == "halo?"+s.cfg.ID {
+			pc.WriteTo([]byte("halo!"+s.cfg.ID), from)
+		}
+	}
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	name, _ := os.Hostname()
+	s.mu.Lock()
+	esp := s.cfg.Esp.Ready
+	s.mu.Unlock()
+	reply(w, map[string]any{
+		"name": name, "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
+		"monitors": len(s.screen.Monitors()), "esp": esp,
+		"uptime": int(time.Since(s.started).Seconds()),
+	})
+}
+
+func (s *Server) power(w http.ResponseWriter, r *http.Request) {
+	var e struct{ Action string }
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&e) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	switch e.Action {
+	case "lock", "sleep", "restart", "shutdown":
+	default:
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	log.Print("power: ", e.Action)
+	reply(w, map[string]bool{"ok": true})
+	// Answer first: sleep and shutdown cut the connection.
+	time.AfterFunc(400*time.Millisecond, func() {
+		if err := s.screen.Power(e.Action); err != nil {
+			log.Print("power: ", err)
+		}
+	})
+}
+
+type view struct {
+	maxW, mon int
+}
+
+func (s *Server) ws(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(64 << 10)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	s.viewers.Add(1)
+	defer s.viewers.Add(-1)
+
+	var cur atomic.Pointer[view]
+	cur.Store(&view{maxW: 1280})
+	acks := make(chan uint32, 64)
+	events := make(chan Event, 256)
+
+	go s.inputLoop(ctx, &cur, events)
+	go func() {
+		defer cancel()
+		if err := s.frameLoop(ctx, c, &cur, acks); err != nil && ctx.Err() == nil {
+			log.Print("stream: ", err)
+		}
+	}()
+
+	for {
+		_, raw, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		var e Event
+		if json.Unmarshal(raw, &e) != nil {
+			continue
+		}
+		switch e.T {
+		case "ack":
+			select {
+			case acks <- e.Seq:
+			default:
+			}
+		case "view":
+			cur.Store(&view{maxW: min(e.MaxW, 3840), mon: e.Mon})
+		default:
+			select {
+			case events <- e:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) monitor(i int) Monitor {
+	ms := s.screen.Monitors()
+	if i >= 0 && i < len(ms) {
+		return ms[i]
+	}
+	if len(ms) > 0 {
+		return ms[0]
+	}
+	return Monitor{W: 1, H: 1}
+}
+
+// inputLoop keeps its own thread, because Windows ties input to a desktop per
+// thread. Anything still held when the phone disconnects is released.
+func (s *Server) inputLoop(ctx context.Context, cur *atomic.Pointer[view], events <-chan Event) {
+	runtime.LockOSThread() // never unlocked: the thread ends with the goroutine
+	held := map[string]Event{}
+	defer func() {
+		for _, e := range held {
+			e.D = false
+			s.screen.Input(s.monitor(cur.Load().mon), e)
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-events:
+			if e.T == "btn" || e.T == "key" {
+				id := e.T + e.B + strings.Join(e.K, "+")
+				if e.D {
+					held[id] = e
+				} else {
+					delete(held, id)
+				}
+			}
+			if err := s.screen.Input(s.monitor(cur.Load().mon), e); err != nil {
+				log.Print("input: ", err)
+			}
+		}
+	}
+}
+
+// frameLoop sends a frame only when the screen changed and the phone has
+// caught up, so a slow link lowers the frame rate and never builds up delay.
+func (s *Server) frameLoop(ctx context.Context, c *websocket.Conn, cur *atomic.Pointer[view], acks <-chan uint32) error {
+	runtime.LockOSThread()
+	const maxInFlight = 2
+	grab := s.screen.NewGrabber()
+	defer grab.Close()
+	var (
+		enc      encoder
+		prev     []byte
+		seq      uint32
+		inFlight = map[uint32]time.Time{}
+		quality  = 70
+		last     view
+		lastCur  [2]int
+		lastSent time.Time
+		failures int
+	)
+	send := func(kind websocket.MessageType, b []byte) error {
+		wctx, done := context.WithTimeout(ctx, 15*time.Second)
+		defer done()
+		return c.Write(wctx, kind, b)
+	}
+	tick := time.NewTicker(time.Second / 30)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	drain:
+		for {
+			select {
+			case n := <-acks:
+				if t, ok := inFlight[n]; ok {
+					// Follow the link: soften the picture before dropping frames.
+					if d := time.Since(t); d > 180*time.Millisecond {
+						quality = max(35, quality-6)
+					} else if d < 90*time.Millisecond {
+						quality = min(80, quality+1)
+					}
+					delete(inFlight, n)
+				}
+			default:
+				break drain
+			}
+		}
+
+		v := *cur.Load()
+		m := s.monitor(v.mon)
+		if x, y, ok := s.screen.Cursor(); ok && (lastCur != [2]int{x, y} || v != last) {
+			lastCur = [2]int{x, y}
+			b, _ := json.Marshal(map[string]any{"t": "cur",
+				"x": float64(x-m.X) / float64(m.W), "y": float64(y-m.Y) / float64(m.H)})
+			if err := send(websocket.MessageText, b); err != nil {
+				return err
+			}
+		}
+		if v != last {
+			b, _ := json.Marshal(map[string]any{"t": "info", "w": m.W, "h": m.H,
+				"mon": v.mon, "monitors": len(s.screen.Monitors())})
+			if err := send(websocket.MessageText, b); err != nil {
+				return err
+			}
+			last, prev = v, nil
+		}
+		if len(inFlight) >= maxInFlight {
+			continue
+		}
+		shot, err := grab.Grab(m)
+		if err != nil {
+			// Normal for a moment while Windows switches to the lock screen.
+			if failures++; failures == 30 {
+				log.Print("capture: ", err)
+				b, _ := json.Marshal(map[string]string{"t": "err", "s": "The screen can't be captured right now."})
+				if err := send(websocket.MessageText, b); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		failures = 0
+		if len(prev) == len(shot.Pix) && bytes.Equal(prev, shot.Pix) {
+			// Sharpen a still picture once the movement stops.
+			if quality >= 80 || time.Since(lastSent) < 400*time.Millisecond || len(inFlight) > 0 {
+				continue
+			}
+			quality = 80
+		}
+		prev = append(prev[:0], shot.Pix...)
+		jpg, w, h, err := enc.encode(shot, v.maxW, quality)
+		if err != nil {
+			return err
+		}
+		seq++
+		msg := make([]byte, 8+len(jpg))
+		binary.BigEndian.PutUint32(msg, seq)
+		binary.BigEndian.PutUint16(msg[4:], uint16(w))
+		binary.BigEndian.PutUint16(msg[6:], uint16(h))
+		copy(msg[8:], jpg)
+		inFlight[seq] = time.Now()
+		if err := send(websocket.MessageBinary, msg); err != nil {
+			return err
+		}
+		lastSent = time.Now()
+	}
+}
