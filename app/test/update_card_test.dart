@@ -17,7 +17,7 @@ void main() {
       data: const MediaQueryData(disableAnimations: true),
       child: MaterialApp(theme: haloTheme(Brightness.dark), home: Scaffold(body: Column(children: [UpdateCard(store), VersionRow(store)]))),
     ));
-    expect(find.text(appVersion), findsOneWidget);
+    expect(find.text('Version $appVersion'), findsOneWidget);
     expect(find.byType(HaloButton), findsNothing);
 
     store.updater
@@ -27,7 +27,7 @@ void main() {
     await tester.pump();
     expect(find.text('Halo 99.0.0 is ready'), findsOneWidget);
     expect(find.byType(HaloButton), findsOneWidget);
-    expect(find.text('$appVersion, a newer one is ready'), findsOneWidget);
+    expect(find.text('A newer version is ready'), findsOneWidget);
 
     store.updater
       ..state = UpdateState.downloading

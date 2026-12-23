@@ -58,8 +58,8 @@ class TurnOnView extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: switch (store.pcs) {
             [] => PairView(store, key: const ValueKey('pair'), onPaired: (_) {}),
-            [final pc] => PcView(pc, key: ObjectKey(pc)),
-            _ => _PcList(store, key: const ValueKey('list'), title: 'Turn on which PC?', card: _powerCard),
+            [final pc] => PcView(store, pc, key: ObjectKey(pc)),
+            _ => _PcList(store, key: const ValueKey('list'), title: 'Turn on which PC?', card: (context, pc) => _powerCard(context, store, pc)),
           },
         ),
       );
@@ -82,13 +82,13 @@ class ControlView extends StatelessWidget {
                   key: const ValueKey('list'),
                   title: 'Control which PC?',
                   // A PC that is off opens its power screen instead.
-                  card: (context, pc) => _powerCard(context, pc, onTap: pc.state == PcState.on ? () => Navigator.of(context).push(RemoteView.route(pc)) : null),
+                  card: (context, pc) => _powerCard(context, store, pc, onTap: pc.state == PcState.on ? () => Navigator.of(context).push(RemoteView.route(pc)) : null),
                 ),
         ),
       );
 }
 
-OpenCard _powerCard(BuildContext context, Pc pc, {VoidCallback? onTap}) => OpenCard(
+OpenCard _powerCard(BuildContext context, Store store, Pc pc, {VoidCallback? onTap}) => OpenCard(
       key: ObjectKey(pc),
       lit: pc.state == PcState.on,
       title: pc.info.shown,
@@ -99,7 +99,7 @@ OpenCard _powerCard(BuildContext context, Pc pc, {VoidCallback? onTap}) => OpenC
         PcState.on => pc.locked ? 'On, at the sign-in screen' : 'On',
       },
       top: false, // the power ring
-      page: () => PcView(pc),
+      page: () => PcView(store, pc),
       onTap: onTap,
     );
 

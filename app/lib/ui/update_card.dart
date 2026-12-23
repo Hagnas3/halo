@@ -67,20 +67,23 @@ class VersionRow extends StatelessWidget {
         listenable: Listenable.merge([store.updater, store.host]),
         builder: (context, _) {
           final u = store.updater, waits = updateWaits(store);
-          return SettingsRow(
-            icon: Icons.info_outline,
-            title: 'Version',
-            note: waits
-                ? '$appVersion, a newer one is ready'
-                : switch (u.state) {
-                    UpdateState.checking => appVersion,
-                    UpdateState.current => '$appVersion, the newest',
-                    UpdateState.failed => 'Couldn\'t check. Is the internet on?',
-                    _ => appVersion,
-                  },
-            // The card at the top has the update button, so there is never a second one.
-            trailing: waits || !Updater.supported ? null : SmallButton('Check for updates', busy: u.state == UpdateState.checking, onTap: u.check),
-          );
+          final note = waits
+              ? 'A newer version is ready'
+              : switch (u.state) {
+                  UpdateState.checking => 'Looking for a newer version',
+                  UpdateState.current => 'Up to date',
+                  UpdateState.failed => 'Couldn\'t check. Is the internet on?',
+                  _ => null,
+                };
+          // The card at the top has the update button, so there is never a second one.
+          final button = waits || !Updater.supported ? null : SmallButton('Check for updates', busy: u.state == UpdateState.checking, onTap: u.check);
+          return LayoutBuilder(builder: (context, box) {
+            // On a phone, or with large text, the button goes under the version.
+            final wide = box.maxWidth >= MediaQuery.textScalerOf(context).scale(400);
+            final row = SettingsRow(icon: Icons.info_outline, title: 'Version $appVersion', note: note, trailing: wide ? button : null);
+            if (wide || button == null) return row;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, Padding(padding: const EdgeInsets.fromLTRB(60, 0, 18, 16), child: button)]);
+          });
         },
       );
 }

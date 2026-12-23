@@ -48,7 +48,9 @@ class Updater extends ChangeNotifier {
     if (Platform.isAndroid) _channel.setMethodCallHandler(_fromAndroid);
   }
   static const _channel = MethodChannel('halo/update');
-  static bool get supported => Platform.isAndroid || Platform.isWindows;
+  @visibleForTesting
+  static bool? supportedOverride;
+  static bool get supported => supportedOverride ?? (Platform.isAndroid || Platform.isWindows);
 
   UpdateState state = UpdateState.idle;
   Release? release;

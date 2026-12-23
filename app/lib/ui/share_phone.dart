@@ -46,60 +46,62 @@ class _SharePhoneViewState extends State<SharePhoneView> with WidgetsBindingObse
       );
 
   Widget _body(BuildContext context) {
-    final s = widget.store.share, off = s.phase == SharePhase.off, one = widget.store.pcs.length == 1;
-    // A row with its explanation and button below, so that it fits narrow phones.
-    Widget step(IconData icon, String title, String text, Widget button) => Column(children: [
-          SettingsRow(icon: icon, title: title, minHeight: 44),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(60, 0, 18, 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(text, style: Type.note(context).copyWith(fontSize: 13)),
-                const SizedBox(height: 12),
-                button,
-              ]),
-            ),
-          ),
-        ]);
+    final s = widget.store.share, off = s.phase == SharePhase.off;
     return Column(key: const ValueKey('share'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Text('Share this phone', style: Type.title(context).copyWith(fontSize: 32)),
       const SizedBox(height: 28),
-      SettingsGroup(
-        title: 'Screen',
-        footer: off
-            ? 'Your PC sees everything on this screen until you stop, messages and passwords too. Android asks you each time.'
-            : 'Open Halo on your PC and choose Phone control. You can use other apps meanwhile.',
-        children: [
-          if (!off)
-            SettingsRow(icon: Icons.screen_share_outlined, title: s.phase == SharePhase.on ? 'Sharing' : 'Connecting', note: s.phase == SharePhase.on ? s.note : 'Looking for your PC', trailing: SmallButton('Stop sharing', primary: true, onTap: s.stop))
-          else
-            for (final pc in widget.store.pcs)
-              SettingsRow(
-                key: ObjectKey(pc),
-                icon: Icons.screen_share_outlined,
-                title: one ? 'Show on ${pc.info.shown}' : pc.info.shown,
-                trailing: SmallButton('Start sharing', primary: true, onTap: () => s.start(pc.link)),
-              ),
-          if (s.error != null) Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 14), child: Align(alignment: Alignment.centerLeft, child: Text(s.error!, style: Type.note(context).copyWith(color: Tone.of(context).alert)))),
-        ],
-      ),
-      SettingsGroup(title: 'Control from the PC', children: [
-        step(
-          Icons.touch_app_outlined,
-          s.control ? 'Allowed' : 'Not allowed yet',
-          s.control
-              ? 'The PC can tap, scroll and type here while you share. To stop that, switch Halo off in Accessibility.'
-              : 'In Accessibility, open Installed apps or Downloaded apps, choose "Halo: control from your PC", and switch it on.',
-          SmallButton('Open Accessibility', onTap: s.allowControl),
-        ),
-        step(
-          Icons.lock_outline,
-          'If the setting is restricted',
-          'In the app info, tap the three dots at the top right and choose Allow restricted settings. Then open Accessibility again.',
-          SmallButton('Open app info', onTap: s.appInfo),
-        ),
+      SettingsGroup(title: 'See this phone on your PC', children: [
+        if (!off)
+          SettingsStep(
+            icon: Icons.screen_share_outlined,
+            title: s.phase == SharePhase.connecting ? 'Connecting to your PC' : s.watched ? 'Your PC is watching' : 'Sharing is on',
+            text: 'On the PC, open Halo and choose Phone control to see this screen. You can leave Halo and use other apps.',
+            button: SmallButton('Stop sharing', primary: true, onTap: s.stop),
+          )
+        else
+          for (final pc in widget.store.pcs)
+            SettingsStep(
+              key: ObjectKey(pc),
+              icon: Icons.screen_share_outlined,
+              title: 'Show this screen on ${pc.info.shown}',
+              text: 'The PC gets a live picture of everything on this phone, also messages and passwords, until you stop.',
+              button: SmallButton('Start sharing', primary: true, onTap: () => s.start(pc.link)),
+            ),
+        if (s.error != null) Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 14), child: Align(alignment: Alignment.centerLeft, child: Text(s.error!, style: Type.note(context).copyWith(color: Tone.of(context).alert)))),
       ]),
+      if (s.control)
+        SettingsGroup(title: 'Control this phone from your PC', children: [
+          SettingsStep(
+            icon: Icons.touch_app_outlined,
+            title: 'Control is on',
+            text: 'While you share the screen, the PC\'s mouse and keyboard work on this phone. To turn it off, open Accessibility, then Installed apps, and switch off "Halo: control from your PC".',
+            button: SmallButton('Open Accessibility', onTap: s.allowControl),
+          ),
+        ])
+      else
+        SettingsGroup(
+          title: 'Control this phone from your PC',
+          footer: 'Without this, the PC can only look. You do these steps once.',
+          children: [
+            SettingsStep(
+              number: 1,
+              title: 'Switch control on',
+              text: 'Open Accessibility, tap Installed apps, then "Halo: control from your PC", and switch it on. If that works, you are done.',
+              button: SmallButton('Open Accessibility', onTap: s.allowControl),
+            ),
+            SettingsStep(
+              number: 2,
+              title: 'If it says "App was denied access"',
+              text: 'Android blocks this for apps from outside the Play Store. To unblock Halo, open its app info, tap the three dots at the top right, then Allow restricted settings, and confirm with your PIN or fingerprint.',
+              button: SmallButton('Open app info', onTap: s.appInfo),
+            ),
+            const SettingsStep(
+              number: 3,
+              title: 'Do step 1 again',
+              text: 'This time Android lets you switch it on.',
+            ),
+          ],
+        ),
     ]);
   }
 }

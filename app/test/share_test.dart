@@ -34,12 +34,12 @@ void main() {
     }
 
     expect(find.text('Start sharing'), findsOneWidget);
-    expect(find.text('Not allowed yet'), findsOneWidget);
+    expect(find.text('Switch control on'), findsOneWidget);
     expect(find.text('Open Accessibility'), findsOneWidget);
     expect(find.text('Open app info'), findsOneWidget);
     await say({'phase': 'on', 'watched': true, 'control': true, 'error': null});
     expect(store.share.note, 'Your PC is watching');
-    expect(find.text('Allowed'), findsOneWidget);
+    expect(find.text('Control is on'), findsOneWidget);
     await tester.tap(find.text('Stop sharing'));
     expect(asked, contains('stop'));
     await say({'phase': 'off', 'watched': false, 'control': true, 'error': 'Update Halo on the PC first.'});

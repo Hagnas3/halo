@@ -43,24 +43,27 @@ class _MorphTextState extends State<MorphText> with SingleTickerProviderStateMix
   }
 
   Widget _pieces(String text, bool entering) {
-    final byWord = text.length > 18;
-    final parts = byWord ? text.split(' ') : text.characters.toList();
-    final n = parts.length;
-    return Wrap(
-      alignment: widget.align == TextAlign.center ? WrapAlignment.center : WrapAlignment.start,
-      children: [
-        for (var i = 0; i < n; i++)
-          Builder(builder: (_) {
-            final start = (n < 2 ? 0.0 : i / (n - 1)) * (entering ? .38 : .2) + (entering ? .16 : 0);
-            final t = Interval(start, start + (entering ? .46 : .3), curve: entering ? kEase : Curves.easeIn).transform(_c.value);
-            final show = entering ? t : 1 - t;
-            Widget w = Text(byWord && i < n - 1 ? '${parts[i]} ' : parts[i], style: widget.style);
-            if (show >= 1) return w;
-            if (show > 0) w = ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: (1 - show) * 6, sigmaY: (1 - show) * 6, tileMode: TileMode.decal), child: w);
-            return Opacity(opacity: show, child: Transform.translate(offset: Offset(0, (entering ? 1 : -1) * (1 - show) * widget.style.fontSize! * .45), child: w));
-          }),
-      ],
-    );
+    final byWord = text.length > 18, words = text.split(' ');
+    final n = byWord ? words.length : text.characters.length;
+    Widget piece(String part, int i) {
+      final start = (n < 2 ? 0.0 : i / (n - 1)) * (entering ? .38 : .2) + (entering ? .16 : 0);
+      final t = Interval(start, start + (entering ? .46 : .3), curve: entering ? kEase : Curves.easeIn).transform(_c.value);
+      final show = entering ? t : 1 - t;
+      Widget w = Text(part, style: widget.style);
+      if (show >= 1) return w;
+      if (show > 0) w = ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: (1 - show) * 6, sigmaY: (1 - show) * 6, tileMode: TileMode.decal), child: w);
+      return Opacity(opacity: show, child: Transform.translate(offset: Offset(0, (entering ? 1 : -1) * (1 - show) * widget.style.fontSize! * .45), child: w));
+    }
+
+    var at = 0;
+    final parts = <Widget>[];
+    for (final (i, word) in words.indexed) {
+      final whole = i < words.length - 1 ? '$word ' : word;
+      // Letters move one by one, but a line breaks between words, unless one
+      // word alone is too long.
+      parts.add(byWord ? piece(whole, i) : Wrap(children: [for (final c in whole.characters) piece(c, at++)]));
+    }
+    return Wrap(alignment: widget.align == TextAlign.center ? WrapAlignment.center : WrapAlignment.start, children: parts);
   }
 
   @override

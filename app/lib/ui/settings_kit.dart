@@ -36,8 +36,7 @@ class SettingsGroup extends StatelessWidget {
 
 /// One line in a group. With [page] it opens that page and shows an arrow.
 class SettingsRow extends StatelessWidget {
-  const SettingsRow({super.key, required this.icon, required this.title, this.note, this.value, this.trailing, this.page, this.onTap, this.color, this.minHeight = 60});
-  final double minHeight;
+  const SettingsRow({super.key, required this.icon, required this.title, this.note, this.value, this.trailing, this.page, this.onTap, this.color});
   final IconData icon;
   final String title;
   final String? note, value;
@@ -50,7 +49,7 @@ class SettingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), ink = color ?? t.ink;
     final row = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
+      constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 11, 14, 11),
         child: Row(children: [
@@ -76,6 +75,40 @@ class SettingsRow extends StatelessWidget {
             Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, page!(), top: true));
           },
       child: row,
+    );
+  }
+}
+
+/// A row with an explanation, and what to press, under its title.
+class SettingsStep extends StatelessWidget {
+  const SettingsStep({super.key, this.icon, this.number, required this.title, required this.text, this.button});
+  final IconData? icon;
+  final int? number;
+  final String title, text;
+  final Widget? button;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 22,
+          child: number == null
+              ? Icon(icon, size: 22, color: t.dim)
+              : Text('$number', textAlign: TextAlign.center, style: Type.body(context).copyWith(height: 1.3, fontWeight: FontWeight.w600, color: t.lamp)),
+        ),
+        const SizedBox(width: 20),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: Type.body(context).copyWith(height: 1.3)),
+            const SizedBox(height: 4),
+            Text(text, style: Type.note(context).copyWith(fontSize: 13)),
+            if (button != null) Padding(padding: const EdgeInsets.only(top: 12), child: button),
+          ]),
+        ),
+      ]),
     );
   }
 }
