@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ type fake struct {
 	pix    []byte
 	events []Event
 	power  []string
+	locked atomic.Bool
 }
 
 func (f *fake) Monitors() []Monitor { return []Monitor{{0, 0, 640, 400, true}} }
@@ -36,7 +38,7 @@ func (f *fake) Cursor() Cursor      { return Cursor{320, 200, 7, true} }
 func (f *fake) CursorShape(uintptr, Monitor) (Shape, error) {
 	return Shape{[]byte("p"), 32, 32, 1, 2}, nil
 }
-func (f *fake) Locked() bool { return false }
+func (f *fake) Locked() bool { return f.locked.Load() }
 func (f *fake) Grab(m Monitor) (Shot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

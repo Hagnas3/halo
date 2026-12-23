@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'host.dart';
 import 'store.dart';
+import 'ui/files.dart';
 import 'ui/pc_list.dart';
 import 'ui/phone.dart';
 
@@ -16,7 +17,11 @@ class Section {
 
 final sections = <Section>[
   if (HostModel.isHost)
-    Section(Icons.smartphone, 'Phone control', (s) => phoneNote(s.host!), (s) => PhoneView(s.host!))
-  else
+    ...[
+    Section(Icons.smartphone, 'Phone control', (s) => phoneNote(s.host!), (s) => PhoneView(s.host!)),
+    Section(Icons.folder_outlined, 'Files', (_) => 'Browse your phone\'s files', (s) => PhoneFilesView(s.host!)),
+  ] else ...[
     Section(Icons.desktop_windows_outlined, 'PC Control', controlNote, (s) => PcControlView(s)),
+    Section(Icons.folder_outlined, 'Files', (_) => 'Browse your PC\'s files', (s) => PcFilesView(s)),
+  ],
 ];

@@ -145,6 +145,13 @@ class PcLink {
     return [a, ...pc.addrs.where((x) => x != a)];
   }
 
+  /// A request that the caller sends and reads, for files of any size.
+  Future<HttpClientRequest> request(String method, String path, Map<String, String> query) async {
+    final r = await client.openUrl(method, Uri(scheme: 'https', host: await _address(), port: pc.port, path: path, queryParameters: query)).timeout(const Duration(seconds: 6));
+    _auth.forEach(r.headers.set);
+    return r;
+  }
+
   Future<WebSocket> stream(String path) async {
     final a = await _address();
     return WebSocket.connect('wss://$a:${pc.port}$path', headers: _auth, customClient: client, compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 6));

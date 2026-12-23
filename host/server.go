@@ -76,6 +76,7 @@ type Server struct {
 	viewers atomic.Int32
 	started time.Time
 	phone   phoneRelay
+	files   fileRelay
 	usb     sync.Mutex // held while something talks to the microcontroller
 	job     flashJob
 
@@ -117,6 +118,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /v1/esp/install", here(s.espInstall))
 	mux.HandleFunc("POST /v1/esp/setup", here(s.espSetup))
 	mux.HandleFunc("GET /v1/wake", here(s.wakeCheck))
+	s.fileRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, done, ok := s.admit(r)
 		if !ok {

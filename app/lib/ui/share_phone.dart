@@ -21,13 +21,18 @@ class _SharePhoneViewState extends State<SharePhoneView> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  void _refresh() {
     widget.store.share.refresh();
+    widget.store.files.refresh();
   }
 
   // Back from Android's settings.
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed) widget.store.share.refresh();
+    if (s == AppLifecycleState.resumed) _refresh();
   }
 
   @override
@@ -46,7 +51,7 @@ class _SharePhoneViewState extends State<SharePhoneView> with WidgetsBindingObse
       );
 
   Widget _body(BuildContext context) {
-    final s = widget.store.share, off = s.phase == SharePhase.off;
+    final s = widget.store.share, f = widget.store.files, off = s.phase == SharePhase.off;
     return Column(key: const ValueKey('share'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Text('Share this phone', style: Type.title(context).copyWith(fontSize: 32)),
       const SizedBox(height: 28),
@@ -102,6 +107,29 @@ class _SharePhoneViewState extends State<SharePhoneView> with WidgetsBindingObse
             ),
           ],
         ),
+      SettingsGroup(title: 'This phone\'s files on your PC', children: [
+        if (f.on && f.allowed)
+          SettingsStep(
+            icon: Icons.folder_outlined,
+            title: 'Files are on',
+            text: 'On the PC, open Halo and choose Files. A paired PC can open, copy and delete files here until you turn this off.',
+            button: SmallButton('Turn off', onTap: f.stop),
+          )
+        else ...[
+          SettingsStep(
+            number: 1,
+            title: 'Allow access to files',
+            text: f.allowed ? 'Done.' : 'Android opens a page for Halo. Switch on access to all files there, then come back.',
+            button: f.allowed ? null : SmallButton('Allow access', primary: true, onTap: f.allow),
+          ),
+          SettingsStep(
+            number: 2,
+            title: 'Turn it on',
+            text: 'Your paired PCs can then open, copy and delete files on this phone until you turn it off.',
+            button: SmallButton('Turn on', primary: f.allowed, onTap: f.allowed ? () => f.start(widget.store.pcs) : null),
+          ),
+        ],
+      ]),
     ]);
   }
 }

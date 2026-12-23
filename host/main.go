@@ -19,7 +19,9 @@ const usage = `Usage: halo-host <command>
 
 func main() {
 	if err := command(); err != nil {
-		log.Print(err)
+		if len(os.Args) < 2 || os.Args[1] != "files" {
+			log.Print(err)
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -60,6 +62,8 @@ func command() error {
 		defer stop()
 		log.Print("listening on port ", cfg.Port)
 		return newServer(cfg, newScreen()).listen(ctx)
+	case "files": // started by the agent, see files.go
+		return filesCommand(os.Args[2:], os.Stdin, os.Stdout)
 	case "pair":
 		cfg, err := loadConfig(dataDir())
 		if err != nil {

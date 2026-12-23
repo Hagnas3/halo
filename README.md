@@ -1,6 +1,6 @@
 # Halo
 
-Turns your Windows PC on and controls it from your Android phone, at home or away. It can also show and control the phone on the PC.
+Turns your Windows PC on and controls it from your Android phone, at home or away. It can also show and control the phone on the PC, and each can browse the other's files.
 
 ## Get Halo
 
@@ -64,7 +64,8 @@ On Linux or macOS, `halo-host run` serves a drawn test screen, for working on th
 
 ## Known limits
 
-- No sound, clipboard or file transfer yet.
+- No sound or clipboard yet.
+- A folder on the phone has to be empty before the PC can delete it.
 - Some full-screen games show a black picture. Borderless window mode helps.
 - Ctrl+Alt+Del can't be sent.
 
@@ -80,3 +81,19 @@ Android asks before every share and shows a notification with a Stop button.
 Control is separate and off by default: it is an accessibility service
 (`ControlService.kt`) that the user switches on in Android's settings, and it
 acts only on input that arrives while the screen is shared.
+
+## Files
+
+**The PC's files on the phone.** The helper answers `/v1/files` for paired phones.
+It runs each request in a second copy of itself as the signed-in Windows user, so
+a phone never gets more than that user may open, and nothing while the PC is
+locked. Halo's own keys are left out. Deleted files go to the Recycle Bin where
+the drive has one.
+
+**The phone's files on the PC.** Off until the user allows access to files and
+turns it on under Share this phone. `FilesService.kt` then keeps a line open to
+each paired PC, so nothing listens on the phone. Only the desktop app on that PC
+can use it (`/v1/phones/{id}/files` answers this PC only), and only inside the
+phone's shared storage. Deleting there is permanent.
+
+Copies never replace a file: they get a number instead.

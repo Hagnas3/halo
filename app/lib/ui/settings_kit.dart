@@ -36,7 +36,7 @@ class SettingsGroup extends StatelessWidget {
 
 /// One line in a group. With [page] it opens that page and shows an arrow.
 class SettingsRow extends StatelessWidget {
-  const SettingsRow({super.key, required this.icon, required this.title, this.note, this.value, this.trailing, this.page, this.onTap, this.color});
+  const SettingsRow({super.key, required this.icon, required this.title, this.note, this.value, this.trailing, this.page, this.onTap, this.color, this.lit = false, this.still = false});
   final IconData icon;
   final String title;
   final String? note, value;
@@ -45,9 +45,13 @@ class SettingsRow extends StatelessWidget {
   final VoidCallback? onTap;
   final Color? color;
 
+  /// The note stands out, or changes too often to animate.
+  final bool lit, still;
+
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), ink = color ?? t.ink;
+    final small = Type.note(context).copyWith(fontSize: 13, color: lit ? t.lamp : null);
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
@@ -58,7 +62,7 @@ class SettingsRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: Type.body(context).copyWith(height: 1.3, color: ink)),
-              if (note != null) MorphText(note!, style: Type.note(context).copyWith(fontSize: 13)),
+              if (note != null) still ? Text(note!, style: small) : MorphText(note!, style: small),
             ]),
           ),
           if (value != null) Padding(padding: const EdgeInsets.only(left: 12), child: Text(value!, style: Type.note(context))),

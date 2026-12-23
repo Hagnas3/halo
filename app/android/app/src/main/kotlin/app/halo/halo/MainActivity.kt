@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private val action = "app.halo.halo.INSTALL_RESULT"
     private var channel: MethodChannel? = null
     private var share: MethodChannel? = null
+    private var files: FilesBridge? = null
     private var target: Bundle? = null // the PC to share with, while Android asks
 
     private val results = object : BroadcastReceiver() {
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         shareChannel(flutterEngine)
+        files = FilesBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         ContextCompat.registerReceiver(this, results, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "halo/update").apply {
             setMethodCallHandler { call, result ->
@@ -152,6 +154,8 @@ class MainActivity : FlutterActivity() {
         ShareService.onChange = null
         share?.setMethodCallHandler(null)
         share = null
+        files?.close()
+        files = null
         unregisterReceiver(results)
         channel?.setMethodCallHandler(null)
         channel = null

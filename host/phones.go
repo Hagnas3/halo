@@ -180,7 +180,7 @@ func (s *Server) phones(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	list := []map[string]any{}
 	for _, p := range s.cfg.Phones {
-		list = append(list, map[string]any{"id": p.ID, "name": p.Name, "label": p.Label, "ago": int(time.Since(p.Seen).Seconds())})
+		list = append(list, map[string]any{"id": p.ID, "name": p.Name, "label": p.Label, "ago": int(time.Since(p.Seen).Seconds()), "files": s.files.online(p.ID)})
 	}
 	reply(w, list)
 }

@@ -52,7 +52,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('Halo', style: Type.state(context)),
           const SizedBox(height: 28),
-          UpdateCard(widget.store),
           for (final (i, s) in sections.indexed)
             _Rise(
               _enter,
@@ -116,7 +115,7 @@ class _Rise extends StatelessWidget {
 
 /// A card that grows into the page it opens.
 class OpenCard extends StatelessWidget {
-  const OpenCard({super.key, this.icon, this.lit = false, required this.title, required this.note, required this.page, this.onTap, this.top = true});
+  const OpenCard({super.key, this.icon, this.lit = false, required this.title, required this.note, required this.page, this.onTap, this.top = true, this.whole = false});
   final IconData? icon;
   final bool lit;
   final String title, note;
@@ -124,6 +123,9 @@ class OpenCard extends StatelessWidget {
 
   /// Whether the page starts at the top, or sits in the middle.
   final bool top;
+
+  /// The page fills the window and brings its own frame.
+  final bool whole;
 
   /// Replaces opening [page], for example to open the remote view.
   final VoidCallback? onTap;
@@ -135,7 +137,7 @@ class OpenCard extends StatelessWidget {
       onTap: onTap ??
           () {
             final box = context.findRenderObject()! as RenderBox;
-            Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, page(), top: top));
+            Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, page(), top: top, whole: whole));
           },
       child: AnimatedContainer(
         duration: kCalm,
@@ -168,10 +170,10 @@ class OpenCard extends StatelessWidget {
 }
 
 /// Opens a page by growing it out of [from], and folds it back on return.
-Route<T> growRoute<T>(Rect from, Widget page, {bool top = false}) => PageRouteBuilder<T>(
+Route<T> growRoute<T>(Rect from, Widget page, {bool top = false, bool whole = false}) => PageRouteBuilder<T>(
       transitionDuration: const Duration(milliseconds: 460),
       reverseTransitionDuration: const Duration(milliseconds: 340),
-      pageBuilder: (_, _, _) => PageBody(back: true, top: top, child: page),
+      pageBuilder: (_, _, _) => whole ? page : PageBody(back: true, top: top, child: page),
       transitionsBuilder: (context, a, _, w) {
         if (stillMotion(context)) return FadeTransition(opacity: a, child: w);
         final e = CurvedAnimation(parent: a, curve: kEase, reverseCurve: Curves.easeInOutCubic);

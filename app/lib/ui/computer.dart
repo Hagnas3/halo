@@ -4,8 +4,8 @@ import '../motion.dart';
 import '../shell.dart';
 import '../store.dart';
 import '../theme.dart';
-import 'pc_list.dart';
 import 'power_ring.dart';
+import 'remote.dart';
 
 /// The power screen of one PC.
 class PcView extends StatelessWidget {
@@ -21,14 +21,12 @@ class PcView extends StatelessWidget {
     final title = switch (s) { PcState.looking => 'Looking', PcState.off => 'Off', PcState.waking => 'Waking up', PcState.on => pc.locked ? 'Locked' : 'On' };
     final note = pc.message ??
         switch (s) {
-          PcState.looking => 'Finding ${pc.info.shown}.',
+          PcState.looking => 'Finding the PC.',
           PcState.off => sw == null ? 'Tap the ring to turn it on over Wi-Fi.' : 'Tap the ring to turn it on.',
           PcState.waking => 'This usually takes under a minute.',
           PcState.on => pc.locked ? 'Open the screen to sign in.' : 'Ready to control.',
         };
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(pc.info.shown, style: Type.note(context)),
-      const SizedBox(height: 8),
       PowerRing(state: s, onTap: s == PcState.off ? pc.turnOn : null),
       const SizedBox(height: 4),
       MorphText(title, style: Type.state(context), align: TextAlign.center),
@@ -42,7 +40,7 @@ class PcView extends StatelessWidget {
         child: SoftSwitch(
           child: s == PcState.on
               ? Column(key: const ValueKey('on'), children: [
-                  OpenCard(icon: Icons.mouse_outlined, title: 'Remote control', note: '${pc.info.shown} is ready', page: () => ControlView(store)),
+                  OpenCard(icon: Icons.mouse_outlined, title: 'Remote control', note: 'Ready', page: () => RemoteView(pc), onTap: () => Navigator.of(context).push(RemoteView.route(pc))),
                   const SizedBox(height: 12),
                   Row(children: [
                     Expanded(child: ConfirmButton('Lock', onTap: () => pc.command('lock'))),

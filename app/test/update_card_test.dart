@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:halo/motion.dart';
 import 'package:halo/net/updater.dart';
 import 'package:halo/store.dart';
 import 'package:halo/theme.dart';
@@ -15,26 +14,26 @@ void main() {
     final store = Store(File('unused'));
     await tester.pumpWidget(MediaQuery(
       data: const MediaQueryData(disableAnimations: true),
-      child: MaterialApp(theme: haloTheme(Brightness.dark), home: Scaffold(body: Column(children: [UpdateCard(store), VersionRow(store)]))),
+      child: MaterialApp(theme: haloTheme(Brightness.dark), home: Scaffold(body: Column(children: [VersionRow(store)]))),
     ));
     expect(find.text('Version $appVersion'), findsOneWidget);
-    expect(find.byType(HaloButton), findsNothing);
+    expect(find.text('Update'), findsNothing);
 
     store.updater
       ..release = Release('99.0.0', Uri(), 'ab' * 32, 1)
       ..state = UpdateState.available
       ..notifyListeners();
     await tester.pump();
-    expect(find.text('Halo 99.0.0 is ready'), findsOneWidget);
-    expect(find.byType(HaloButton), findsOneWidget);
-    expect(find.text('A newer version is ready'), findsOneWidget);
+    expect(find.text('Version $appVersion'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Version 99.0.0 is available'), findsOneWidget);
 
     store.updater
       ..state = UpdateState.downloading
       ..progress = .42
       ..notifyListeners();
     await tester.pump();
-    expect(find.text('Downloading, 42%'), findsOneWidget);
+    expect(find.text('Downloading 99.0.0, 42%'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     store.dispose();
   });

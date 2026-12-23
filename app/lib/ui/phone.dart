@@ -68,7 +68,7 @@ class _PhoneViewState extends State<PhoneView> {
               !h.checked
                   ? 'Checking'
                   : !ready
-                      ? h.old ? 'Finish the update on the start screen first.' : 'Set up this PC in Settings first.'
+                      ? h.old ? 'Finish the update in Settings first.' : 'Set up this PC in Settings first.'
                       : on
                           ? 'It is sharing its screen with this PC.'
                           : 'On your phone, open Halo, go to Settings, then Share this phone, and tap Start sharing. It appears here by itself.',

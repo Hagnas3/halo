@@ -64,7 +64,7 @@ func (r *phoneRelay) servePhone(w http.ResponseWriter, req *http.Request, name s
 	}
 	log.Print("phone: sharing started")
 	ctx := req.Context()
-	go keepAlive(ctx, c)
+	go keepAlive(ctx, c, 10*time.Second)
 	pass(ctx, c, websocket.MessageText, watching(viewer != nil))
 	defer func() {
 		r.mu.Lock()
@@ -150,8 +150,8 @@ func (r *phoneRelay) serveViewer(w http.ResponseWriter, req *http.Request) {
 }
 
 // keepAlive notices a phone that left without saying goodbye.
-func keepAlive(ctx context.Context, c *websocket.Conn) {
-	t := time.NewTicker(10 * time.Second)
+func keepAlive(ctx context.Context, c *websocket.Conn, every time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {

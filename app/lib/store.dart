@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'host.dart';
+import 'net/files_link.dart';
 import 'net/pairing.dart';
 import 'net/pc_link.dart';
 import 'net/share_link.dart';
@@ -24,6 +25,11 @@ class Store extends ChangeNotifier {
   ShareLink? _share;
   ShareLink get share => _share ??= ShareLink()..addListener(notifyListeners);
 
+  FilesLink? _files;
+
+  /// Lets paired PCs browse this phone's files.
+  FilesLink get files => _files ??= FilesLink()..addListener(notifyListeners);
+
   /// The helper on this same computer. Null on phones.
   final HostModel? host = HostModel.isHost ? HostModel() : null;
 
@@ -37,7 +43,13 @@ class Store extends ChangeNotifier {
         if (Pairing.fromJson(x) case final p?) s._add(p);
       }
     } catch (_) {}
+    if (Platform.isAndroid) unawaited(s._followFiles());
     return s;
+  }
+
+  Future<void> _followFiles() async {
+    await files.refresh();
+    await files.follow(pcs);
   }
 
   /// Gives this phone a lasting random id, which only its paired PCs see.
@@ -97,9 +109,11 @@ class Store extends ChangeNotifier {
     final tmp = File('${_file.path}.tmp');
     await tmp.writeAsString(jsonEncode([for (final p in pcs) p.info]), flush: true);
     await tmp.rename(_file.path);
+    if (Platform.isAndroid) unawaited(files.follow(pcs));
   }
 
   void setActive(bool v) {
+    if (v && Platform.isAndroid) unawaited(_followFiles());
     for (final p in pcs) {
       p.setActive(v);
     }
@@ -112,6 +126,7 @@ class Store extends ChangeNotifier {
     }
     updater.dispose();
     _share?.dispose();
+    _files?.dispose();
     host?.dispose();
     super.dispose();
   }

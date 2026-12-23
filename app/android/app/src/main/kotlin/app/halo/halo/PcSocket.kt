@@ -26,6 +26,8 @@ class PcSocket(
     private val token: String,
     private val phoneName: String,
     private val events: Events,
+    private val path: String = "v1/phone",
+    quiet: Boolean = false, // a line that waits most of the time, and saves battery
 ) {
     interface Events {
         fun open()
@@ -47,19 +49,21 @@ class PcSocket(
         .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }.socketFactory, trust)
         .hostnameVerifier { _, _ -> true } // the pinned certificate already names the PC
         .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .pingInterval(10, TimeUnit.SECONDS)
+        .readTimeout(if (quiet) 60 else 8, TimeUnit.SECONDS)
+        .writeTimeout(if (quiet) 60 else 10, TimeUnit.SECONDS)
+        .pingInterval(if (quiet) 60 else 10, TimeUnit.SECONDS)
         .build()
 
     @Volatile private var ws: WebSocket? = null
     @Volatile private var closed = false
+    @Volatile private var good: String? = null // the address that answered
 
     fun connect() = attempt(0)
 
     private fun attempt(i: Int) {
         if (closed) return
         val addr = addrs.getOrNull(i) ?: return events.lost(null)
-        val url = HttpUrl.Builder().scheme("https").host(addr).port(port).addPathSegments("v1/phone").addQueryParameter("name", phoneName).build()
+        val url = HttpUrl.Builder().scheme("https").host(addr).port(port).addPathSegments(path).addQueryParameter("name", phoneName).build()
         val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
         client.newWebSocket(request, object : WebSocketListener() {
             private var opened = false
@@ -67,6 +71,7 @@ class PcSocket(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 opened = true
                 ws = webSocket
+                good = addr
                 if (closed) webSocket.cancel() else events.open()
             }
 
@@ -93,6 +98,12 @@ class PcSocket(
 
     fun send(text: String) = ws?.send(text) ?: false
     fun send(bytes: ByteArray) = ws?.send(bytes.toByteString()) ?: false
+
+    /** An ordinary request to the same PC, over the same trust. */
+    fun request(at: String, build: Request.Builder.() -> Unit): Response {
+        val url = HttpUrl.Builder().scheme("https").host(good ?: throw java.io.IOException("not connected")).port(port).addPathSegments(at).build()
+        return client.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").apply(build).build()).execute()
+    }
 
     fun close() {
         closed = true

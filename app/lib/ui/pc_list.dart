@@ -8,33 +8,48 @@ import 'computer.dart';
 import 'pair.dart';
 import 'remote.dart';
 
-/// The page behind the "PC Control" card.
+/// Behind the "PC Control" card: which PC, and then what to do with it.
 class PcControlView extends StatelessWidget {
   const PcControlView(this.store, {super.key});
   final Store store;
 
   @override
+  Widget build(BuildContext context) => PcPicker(store, title: 'PC Control', page: (pc) => _PcActions(store, pc));
+}
+
+class _PcActions extends StatelessWidget {
+  const _PcActions(this.store, this.pc);
+  final Store store;
+  final Pc pc;
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
-        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          MorphText('PC Control', style: Type.state(context)),
-          const SizedBox(height: 28),
-          OpenCard(icon: Icons.power_settings_new, title: 'Turn on', note: _powerNote(store), top: store.pcs.length != 1, page: () => TurnOnView(store)),
-          const SizedBox(height: 14),
-          OpenCard(icon: Icons.mouse_outlined, title: 'Remote control', note: controlNote(store), page: () => ControlView(store)),
-        ]),
+        listenable: pc,
+        builder: (context, _) {
+          final on = pc.state == PcState.on;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            MorphText('PC Control', style: Type.state(context)),
+            const SizedBox(height: 28),
+            OpenCard(icon: Icons.power_settings_new, title: on ? 'Power' : 'Turn on', note: pcNote(pc), top: false, page: () => PcView(store, pc)),
+            const SizedBox(height: 14),
+            OpenCard(
+              icon: Icons.mouse_outlined,
+              title: 'Remote control',
+              note: on ? 'Ready' : 'Turn the PC on first',
+              top: false,
+              page: () => PcView(store, pc),
+              onTap: on ? () => Navigator.of(context).push(RemoteView.route(pc)) : null,
+            ),
+          ]);
+        },
       );
 }
 
-String _powerNote(Store s) => switch (s.pcs) {
-      [] => 'Pair a PC to begin',
-      [final pc] => switch (pc.state) {
-          PcState.looking => 'Finding ${pc.info.shown}',
-          PcState.off => '${pc.info.shown} is off',
-          PcState.waking => '${pc.info.shown} is waking up',
-          PcState.on => '${pc.info.shown} is on',
-        },
-      _ => '${s.pcs.where((p) => p.state == PcState.on).length} of ${s.pcs.length} are on',
+String pcNote(Pc pc) => switch (pc.state) {
+      PcState.looking => 'Looking for it',
+      PcState.off => 'Off',
+      PcState.waking => 'Waking up',
+      PcState.on => pc.locked ? 'On, at the sign-in screen' : 'On',
     };
 
 String controlNote(Store s) {
@@ -46,29 +61,13 @@ String controlNote(Store s) {
   };
 }
 
-/// Opens the power screen: straight away for one PC, or after picking one.
-class TurnOnView extends StatelessWidget {
-  const TurnOnView(this.store, {super.key});
+/// Asks which PC, and opens [page] for it. Without a PC it pairs one first.
+class PcPicker extends StatelessWidget {
+  const PcPicker(this.store, {super.key, required this.title, required this.page, this.whole = false});
   final Store store;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
-        builder: (context, _) => SoftSwitch(
-          alignment: Alignment.topCenter,
-          child: switch (store.pcs) {
-            [] => PairView(store, key: const ValueKey('pair'), onPaired: (_) {}),
-            [final pc] => PcView(store, pc, key: ObjectKey(pc)),
-            _ => _PcList(store, key: const ValueKey('list'), title: 'Turn on which PC?', card: (context, pc) => _powerCard(context, store, pc)),
-          },
-        ),
-      );
-}
-
-/// Picks a paired PC and opens its screen.
-class ControlView extends StatelessWidget {
-  const ControlView(this.store, {super.key});
-  final Store store;
+  final String title;
+  final Widget Function(Pc pc) page;
+  final bool whole;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -77,46 +76,21 @@ class ControlView extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: store.pcs.isEmpty
               ? PairView(store, key: const ValueKey('pair'), onPaired: (_) {})
-              : _PcList(
-                  store,
-                  key: const ValueKey('list'),
-                  title: 'Control which PC?',
-                  // A PC that is off opens its power screen instead.
-                  card: (context, pc) => _powerCard(context, store, pc, onTap: pc.state == PcState.on ? () => Navigator.of(context).push(RemoteView.route(pc)) : null),
-                ),
+              : Column(key: const ValueKey('list'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  MorphText(title, style: Type.state(context)),
+                  const SizedBox(height: 10),
+                  Text('Which PC?', style: Type.note(context).copyWith(fontSize: 15)),
+                  const SizedBox(height: 24),
+                  for (final pc in store.pcs)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: OpenCard(key: ObjectKey(pc), lit: pc.state == PcState.on, title: pc.info.shown, note: pcNote(pc), whole: whole, page: () => page(pc)),
+                    ),
+                  const SizedBox(height: 10),
+                  PairButton(store),
+                ]),
         ),
       );
-}
-
-OpenCard _powerCard(BuildContext context, Store store, Pc pc, {VoidCallback? onTap}) => OpenCard(
-      key: ObjectKey(pc),
-      lit: pc.state == PcState.on,
-      title: pc.info.shown,
-      note: switch (pc.state) {
-        PcState.looking => 'Looking for it',
-        PcState.off => 'Off. Tap to turn it on',
-        PcState.waking => 'Waking up',
-        PcState.on => pc.locked ? 'On, at the sign-in screen' : 'On',
-      },
-      top: false, // the power ring
-      page: () => PcView(store, pc),
-      onTap: onTap,
-    );
-
-class _PcList extends StatelessWidget {
-  const _PcList(this.store, {super.key, required this.title, required this.card});
-  final Store store;
-  final String title;
-  final Widget Function(BuildContext context, Pc pc) card;
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        MorphText(title, style: Type.title(context)),
-        const SizedBox(height: 24),
-        for (final pc in store.pcs) Padding(padding: const EdgeInsets.only(bottom: 14), child: card(context, pc)),
-        const SizedBox(height: 10),
-        PairButton(store),
-      ]);
 }
 
 class PairButton extends StatelessWidget {

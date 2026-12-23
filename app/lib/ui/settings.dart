@@ -22,12 +22,11 @@ class SettingsView extends StatelessWidget {
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('Settings', style: Type.state(context)),
           const SizedBox(height: 28),
-          UpdateCard(store),
-          SettingsGroup(children: [VersionRow(store)]),
-          if (store.host case final h?) HostSettings(h) else ..._phone(context),
           SettingsGroup(children: [
+            VersionRow(store),
             SettingsRow(icon: Icons.ios_share, title: 'Share Halo', note: 'Let others download the app', page: () => const ShareAppView()),
           ]),
+          if (store.host case final h?) HostSettings(h) else ..._phone(context),
         ]),
       );
 
