@@ -5,6 +5,7 @@ import 'net/updater.dart';
 import 'sections.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'ui/game.dart';
 import 'ui/settings.dart';
 import 'ui/update_card.dart';
 
@@ -48,7 +49,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         builder: (context, _) => _Gear(widget.store, news: updateWaits(widget.store)),
       ),
       child: ListenableBuilder(
-        listenable: Listenable.merge([widget.store, host]),
+        listenable: Listenable.merge([widget.store, host, Game.note]),
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('Halo', style: Type.state(context)),
           const SizedBox(height: 28),
@@ -56,7 +57,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             _Rise(
               _enter,
               i / sections.length * .5,
-              child: Padding(padding: const EdgeInsets.only(bottom: 14), child: OpenCard(icon: s.icon, title: s.name, note: s.note(widget.store), page: () => s.build(widget.store))),
+              child: Padding(padding: const EdgeInsets.only(bottom: 14), child: OpenCard(icon: s.icon, title: s.name, note: s.note(widget.store), page: () => s.build(widget.store), onTap: s.open)),
             ),
         ]),
       ),

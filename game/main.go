@@ -20,12 +20,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 //go:embed web
 var web embed.FS
 
 const maxSave = 16 << 20
+
+// seen is when the page last asked for something, in seconds.
+var seen atomic.Int64
 
 // saveFile is where the characters live. It stays when Halo is updated.
 func saveFile() (string, error) {
@@ -105,12 +110,13 @@ func handler(files fs.FS, save, key string) http.Handler {
 			http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 		}
 	})
+	mux.HandleFunc("/alive", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Windows can have wrong file types in its registry, so set them here.
 		if t := types[strings.ToLower(filepath.Ext(r.URL.Path))]; t != "" {
 			w.Header().Set("Content-Type", t)
 		}
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-store")
 		static.ServeHTTP(w, r)
 	})
 	return mux
@@ -119,10 +125,14 @@ func handler(files fs.FS, save, key string) http.Handler {
 func main() {
 	dev := flag.String("dev", "", "serve this folder instead of the built-in game, without a window")
 	port := flag.Int("port", 0, "port to use")
-	shot := flag.Bool("check", false, "open the window, wait until the game runs, and close it again")
+	check := flag.Bool("check", false, "open the window, wait until the game runs, and close it again")
 	flag.Parse()
-	if err := run(*dev, *port, *shot); err != nil {
-		tell(err.Error())
+	if err := run(*dev, *port, *check); err != nil {
+		if *check {
+			log.Print(err) // nobody is there to close a message
+		} else {
+			tell(err.Error())
+		}
 		os.Exit(1)
 	}
 }
@@ -152,7 +162,11 @@ func run(dev string, port int, check bool) error {
 	rand.Read(b)
 	key := hex.EncodeToString(b)
 	url := fmt.Sprintf("http://%s/?k=%s", l.Addr(), key)
-	srv := &http.Server{Handler: handler(files, save, key)}
+	h := handler(files, save, key)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(time.Now().Unix())
+		h.ServeHTTP(w, r)
+	})}
 	if dev != "" {
 		fmt.Println(url)
 		return srv.Serve(l)

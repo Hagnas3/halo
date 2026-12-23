@@ -2,24 +2,41 @@ import * as T from '../lib/three.js';
 import { G, R, TAU } from './util.js';
 import { U, NOISE } from './gfx.js';
 
-const S = 24, MAX = 20000;
+const S = 24,
+  MAX = 20000;
 /** Sprite kinds, drawn by the shader. */
-export const GLOW = 0, SPARK = 1, SMOKE = 2, RING = 3, SHARD = 4, FLAME = 5, STAR = 6, LEAF = 7;
+export const GLOW = 0,
+  SPARK = 1,
+  SMOKE = 2,
+  RING = 3,
+  SHARD = 4,
+  FLAME = 5,
+  STAR = 6,
+  LEAF = 7;
 
 /** All particles in one draw call. The graphics card works out where each one
  * is from its start values, so thousands cost next to nothing. */
 export class Particles {
   constructor(scene) {
     const g = new T.InstancedBufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
     this.a = new Float32Array(MAX * S).fill(0);
     for (let i = 0; i < MAX; i++) this.a[i * S + 3] = -1e3;
-    this.buf = new T.InstancedInterleavedBuffer(this.a, S); this.buf.setUsage(T.DynamicDrawUsage);
+    this.buf = new T.InstancedInterleavedBuffer(this.a, S);
+    this.buf.setUsage(T.DynamicDrawUsage);
     ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.setAttribute('i' + n, new T.InterleavedBufferAttribute(this.buf, 4, i * 4)));
     g.instanceCount = MAX;
     this.mat = new T.ShaderMaterial({
       uniforms: { uTime: U.uTime, fogColor: { value: new T.Color() }, fogDensity: { value: 0 } },
-      transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor, side: T.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: T.CustomBlending,
+      blendSrc: T.OneFactor,
+      blendDst: T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: T.ZeroFactor,
+      blendDstAlpha: T.OneFactor,
+      side: T.DoubleSide,
       vertexShader: `
 attribute vec4 iA,iB,iC,iD,iE,iF;uniform float uTime;varying vec2 vUv;varying vec4 vCol;varying vec3 vK;varying float vFog;
 void main(){
@@ -56,27 +73,63 @@ void main(){
   vec3 c=vCol.rgb*(1.+hot*1.2);
   if(vK.z<.5)c=mix(fogColor,c,f);else c*=f;
   gl_FragColor=vec4(c*a,a*(1.-vK.z));
-}` });
-    this.mesh = new T.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 10;
-    scene.add(this.mesh); this.i = 0; this.n = 0; this.first = 0;
+}`,
+    });
+    this.mesh = new T.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 10;
+    scene.add(this.mesh);
+    this.i = 0;
+    this.n = 0;
+    this.first = 0;
   }
   /** o: pos p, vel v, life, sizes s0 s1, colours c0 c1, sprite k, gravity g, drag d, light add (0..1), stretch, spin, wander w, delay */
   emit(o) {
-    const a = this.a, i = this.i * S, c1 = o.c1 || o.c0, v = o.v || [0, 0, 0];
-    a[i] = o.p[0]; a[i + 1] = o.p[1]; a[i + 2] = o.p[2]; a[i + 3] = U.uTime.value + (o.delay || 0);
-    a[i + 4] = v[0]; a[i + 5] = v[1]; a[i + 6] = v[2]; a[i + 7] = o.life;
-    a[i + 8] = o.c0[0]; a[i + 9] = o.c0[1]; a[i + 10] = o.c0[2]; a[i + 11] = o.s0;
-    a[i + 12] = c1[0]; a[i + 13] = c1[1]; a[i + 14] = c1[2]; a[i + 15] = o.s1 ?? o.s0;
-    a[i + 16] = o.k || 0; a[i + 17] = o.g || 0; a[i + 18] = o.d || 0; a[i + 19] = o.add ?? 1;
-    a[i + 20] = R() * TAU; a[i + 21] = o.spin || 0; a[i + 22] = o.stretch || 0; a[i + 23] = o.w || 0;
-    this.i = (this.i + 1) % MAX; this.n++;
+    const a = this.a,
+      i = this.i * S,
+      c1 = o.c1 || o.c0,
+      v = o.v || [0, 0, 0];
+    a[i] = o.p[0];
+    a[i + 1] = o.p[1];
+    a[i + 2] = o.p[2];
+    a[i + 3] = U.uTime.value + (o.delay || 0);
+    a[i + 4] = v[0];
+    a[i + 5] = v[1];
+    a[i + 6] = v[2];
+    a[i + 7] = o.life;
+    a[i + 8] = o.c0[0];
+    a[i + 9] = o.c0[1];
+    a[i + 10] = o.c0[2];
+    a[i + 11] = o.s0;
+    a[i + 12] = c1[0];
+    a[i + 13] = c1[1];
+    a[i + 14] = c1[2];
+    a[i + 15] = o.s1 ?? o.s0;
+    a[i + 16] = o.k || 0;
+    a[i + 17] = o.g || 0;
+    a[i + 18] = o.d || 0;
+    a[i + 19] = o.add ?? 1;
+    a[i + 20] = R() * TAU;
+    a[i + 21] = o.spin || 0;
+    a[i + 22] = o.stretch || 0;
+    a[i + 23] = o.w || 0;
+    this.i = (this.i + 1) % MAX;
+    this.n++;
   }
   flush() {
-    const f = G.gfx.scene.fog; this.mat.uniforms.fogColor.value.copy(f.color); this.mat.uniforms.fogDensity.value = f.density;
+    const f = G.gfx.scene.fog;
+    this.mat.uniforms.fogColor.value.copy(f.color);
+    this.mat.uniforms.fogDensity.value = f.density;
     if (!this.n) return;
     this.buf.clearUpdateRanges();
     if (this.n >= MAX) this.buf.addUpdateRange(0, MAX * S);
-    else { const end = this.first + this.n; this.buf.addUpdateRange(this.first * S, Math.min(this.n, MAX - this.first) * S); if (end > MAX) this.buf.addUpdateRange(0, (end - MAX) * S); }
-    this.buf.needsUpdate = true; this.first = this.i; this.n = 0;
+    else {
+      const end = this.first + this.n;
+      this.buf.addUpdateRange(this.first * S, Math.min(this.n, MAX - this.first) * S);
+      if (end > MAX) this.buf.addUpdateRange(0, (end - MAX) * S);
+    }
+    this.buf.needsUpdate = true;
+    this.first = this.i;
+    this.n = 0;
   }
 }
