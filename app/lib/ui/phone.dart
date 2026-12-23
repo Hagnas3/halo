@@ -11,6 +11,14 @@ import '../net/pc_link.dart';
 import '../net/phone_session.dart';
 import '../theme.dart';
 
+String phoneNote(HostModel h) => !h.checked
+    ? 'Checking'
+    : h.link == null
+        ? 'Set up this PC in Settings first'
+        : h.old
+            ? 'Finish the update first'
+            : 'See and control your phone';
+
 /// On the desktop: waits for a phone that shares its screen.
 class PhoneView extends StatefulWidget {
   const PhoneView(this.host, {super.key});

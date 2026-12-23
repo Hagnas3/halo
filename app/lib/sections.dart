@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'host.dart';
 import 'store.dart';
-import 'ui/host_home.dart';
 import 'ui/pc_list.dart';
 import 'ui/phone.dart';
 
@@ -17,9 +16,7 @@ class Section {
 
 final sections = <Section>[
   if (HostModel.isHost)
-    Section(Icons.desktop_windows_outlined, 'This PC', (s) => hostNote(s.host!), (s) => HostHome(s.host!))
+    Section(Icons.smartphone, 'Phone control', (s) => phoneNote(s.host!), (s) => PhoneView(s.host!))
   else
     Section(Icons.desktop_windows_outlined, 'PC Control', controlNote, (s) => PcControlView(s)),
-  if (HostModel.isHost)
-    Section(Icons.smartphone, 'Phone control', (_) => 'See and control your phone', (s) => PhoneView(s.host!)),
 ];

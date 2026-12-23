@@ -22,8 +22,8 @@ class SettingsView extends StatelessWidget {
           MorphText('Settings', style: Type.state(context)),
           const SizedBox(height: 28),
           UpdateCard(store),
+          SettingsGroup(children: [VersionRow(store)]),
           if (store.host case final h?) HostSettings(h) else ..._phone(context),
-          SettingsGroup(title: 'About', children: [VersionRow(store)]),
         ]),
       );
 

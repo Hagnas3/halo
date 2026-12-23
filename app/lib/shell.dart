@@ -116,11 +116,14 @@ class _Rise extends StatelessWidget {
 
 /// A card that grows into the page it opens.
 class OpenCard extends StatelessWidget {
-  const OpenCard({super.key, this.icon, this.lit = false, required this.title, required this.note, required this.page, this.onTap});
+  const OpenCard({super.key, this.icon, this.lit = false, required this.title, required this.note, required this.page, this.onTap, this.top = true});
   final IconData? icon;
   final bool lit;
   final String title, note;
   final Widget Function() page;
+
+  /// Whether the page starts at the top, or sits in the middle.
+  final bool top;
 
   /// Replaces opening [page], for example to open the remote view.
   final VoidCallback? onTap;
@@ -132,7 +135,7 @@ class OpenCard extends StatelessWidget {
       onTap: onTap ??
           () {
             final box = context.findRenderObject()! as RenderBox;
-            Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, page()));
+            Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, page(), top: top));
           },
       child: AnimatedContainer(
         duration: kCalm,

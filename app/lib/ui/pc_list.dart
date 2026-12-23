@@ -19,7 +19,7 @@ class PcControlView extends StatelessWidget {
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('PC Control', style: Type.state(context)),
           const SizedBox(height: 28),
-          OpenCard(icon: Icons.power_settings_new, title: 'Turn on', note: _powerNote(store), page: () => TurnOnView(store)),
+          OpenCard(icon: Icons.power_settings_new, title: 'Turn on', note: _powerNote(store), top: store.pcs.length != 1, page: () => TurnOnView(store)),
           const SizedBox(height: 14),
           OpenCard(icon: Icons.mouse_outlined, title: 'Remote control', note: controlNote(store), page: () => ControlView(store)),
         ]),
@@ -55,7 +55,7 @@ class TurnOnView extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) => SoftSwitch(
-          alignment: Alignment.center,
+          alignment: Alignment.topCenter,
           child: switch (store.pcs) {
             [] => PairView(store, key: const ValueKey('pair'), onPaired: (_) {}),
             [final pc] => PcView(pc, key: ObjectKey(pc)),
@@ -74,7 +74,7 @@ class ControlView extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: store,
         builder: (context, _) => SoftSwitch(
-          alignment: Alignment.center,
+          alignment: Alignment.topCenter,
           child: store.pcs.isEmpty
               ? PairView(store, key: const ValueKey('pair'), onPaired: (_) {})
               : _PcList(
@@ -98,6 +98,7 @@ OpenCard _powerCard(BuildContext context, Pc pc, {VoidCallback? onTap}) => OpenC
         PcState.waking => 'Waking up',
         PcState.on => pc.locked ? 'On, at the sign-in screen' : 'On',
       },
+      top: false, // the power ring
       page: () => PcView(pc),
       onTap: onTap,
     );
@@ -125,6 +126,6 @@ class PairButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => HaloButton(store.pcs.isEmpty ? 'Pair a PC' : 'Pair another PC', icon: Icons.add, onTap: () {
         final box = context.findRenderObject()! as RenderBox;
-        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, Builder(builder: (page) => PairView(store, onPaired: (_) => Navigator.of(page).pop()))));
+        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, Builder(builder: (page) => PairView(store, onPaired: (_) => Navigator.of(page).pop())), top: true));
       });
 }
