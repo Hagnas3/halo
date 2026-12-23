@@ -49,6 +49,9 @@ func (s *Server) espSetup(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.cfg.Esp
+	if next.Stale {
+		next.ID, next.Key, next.Stale = randomHex(8), randomHex(32), false
+	}
 	next.Method = q.Method
 	if q.Broker != "" {
 		next.Broker = q.Broker

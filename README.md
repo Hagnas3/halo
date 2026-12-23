@@ -33,12 +33,12 @@ Before it acts, the ESP32 asks whether the PC is already awake, because pressing
 
 ## Away from home
 
-Turning on works anywhere: phone and ESP32 meet at an MQTT broker (`broker.hivemq.com` unless changed). To see and control the screen, install Tailscale on the PC and phone, and add the PC's Tailscale name in Halo's Settings. Don't forward the port on your router.
+Turning on works anywhere: phone and ESP32 meet at an MQTT broker (`broker.hivemq.com` unless changed). To see and control the screen, install Tailscale on the PC and phone, and connect once at home while both have it on: Halo learns the PC's Tailscale address by itself. Don't forward the port on your router.
 
 ## Security
 
 - The pairing code gives full control of the PC. Treat it like a password.
-- The phone pins the helper's certificate and sends a 256-bit token. All traffic is encrypted.
+- The phone pins the helper's certificate and sends a 256-bit token. The pairing code holds a shared one, which each phone trades for its own, so removing a phone on the PC shuts out that phone (and makes older pairing codes useless). The ESP32 has a separate key, which changes the next time it is set up after a removal. All traffic is encrypted.
 - ESP32 commands are signed, expire after 90 seconds and run once. The broker can see when a command is sent, but can't forge one.
 - The firewall rule accepts only the local network and Tailscale addresses.
 - Updates come from this project over HTTPS. Android also checks the signing key. Windows has no such check, so whoever can push to this project can change what runs on your PC: protect the GitHub account with two-factor sign-in.

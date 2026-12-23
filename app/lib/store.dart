@@ -66,6 +66,7 @@ class Store extends ChangeNotifier {
       pcs.add(pc);
     } else {
       final old = pcs[at];
+      p.label ??= old.info.label;
       pcs[at] = pc;
       old.dispose();
     }
@@ -82,9 +83,13 @@ class Store extends ChangeNotifier {
 
   Future<void> remove(Pc pc) async {
     pcs.remove(pc);
-    pc.dispose();
     await save();
     notifyListeners();
+    // The PC forgets this phone too, if it is on and in reach.
+    try {
+      await pc.link.leave().timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    pc.dispose();
   }
 
   Future<void> save() async {
@@ -115,7 +120,7 @@ class Store extends ChangeNotifier {
 /// One paired PC: how to reach it, and what it is doing.
 class Pc extends ChangeNotifier {
   Pc(this.info, this._save) : link = PcLink(info) {
-    if (info.power case final sw?) power = SwitchLink(sw)..addListener(notifyListeners)..connect();
+    _usePower();
     _tick();
   }
   final Pairing info;
@@ -124,17 +129,49 @@ class Pc extends ChangeNotifier {
   SwitchLink? power;
   PcState state = PcState.looking;
   bool locked = false;
+
+  /// The PC has removed this phone.
+  bool unpaired = false;
   String? message; // one line under the state, shown until something changes
   DateTime? _wakeUntil;
   Timer? _poll;
   bool _busy = false, _active = true, _gone = false;
   int _misses = 0;
 
-  Future<void> addAddress(String a) async {
-    info.addrs = [a, ...info.addrs.where((x) => x != a)];
-    await _save();
+  void _usePower() {
+    power?.dispose();
+    power = info.power == null ? null : (SwitchLink(info.power!)..addListener(notifyListeners)..connect());
+  }
+
+  /// An empty name brings the PC's own name back.
+  Future<void> rename(String name) async {
+    info.label = name.isEmpty || name == info.name ? null : name;
     notifyListeners();
-    refresh();
+    await _save();
+  }
+
+  /// Takes over what the PC says about itself: a key for this phone alone, new
+  /// addresses, and changed power settings.
+  Future<void> _learn(Map<String, dynamic> s) async {
+    var changed = false;
+    if (s['enrolled'] == false) {
+      try {
+        info.token = await link.enroll();
+        changed = true;
+      } catch (_) {} // the shared key still works, so try again next time
+    }
+    final addrs = [...?(s['addrs'] as List?)?.cast<String>()], fresh = addrs.where((a) => !info.addrs.contains(a)).toList();
+    if (fresh.isNotEmpty) {
+      info.addrs = [...info.addrs, ...fresh].reversed.take(12).toList().reversed.toList();
+      changed = true;
+    }
+    final p = PowerSwitch.fromJson(s['power']);
+    if (p != null && jsonEncode(p) != jsonEncode(info.power)) {
+      info.power = p;
+      changed = true;
+      if (!_gone) _usePower();
+    }
+    if (changed) await _save();
   }
 
   void setActive(bool v) {
@@ -155,12 +192,25 @@ class Pc extends ChangeNotifier {
     if (_busy || _gone) return;
     _busy = true;
     final before = info.addrs.length;
-    final s = await link.status();
+    Map<String, dynamic>? s;
+    var removed = false;
+    try {
+      s = await link.status();
+      if (s != null && !_gone) await _learn(s);
+    } on NotPaired {
+      removed = true;
+    }
     _busy = false;
     if (_gone) return;
+    unpaired = removed;
     if (info.addrs.length != before) unawaited(_save());
     final waking = _wakeUntil != null;
-    if (s != null) {
+    if (unpaired) {
+      _wakeUntil = null;
+      _misses = 2;
+      state = PcState.off;
+      message = 'This PC removed the pairing. Remove it in Settings, then pair again.';
+    } else if (s != null) {
       _misses = 0;
       locked = s['locked'] == true;
       if (state != PcState.on) message = null;

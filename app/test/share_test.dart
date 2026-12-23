@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halo/net/pairing.dart';
-import 'package:halo/shell.dart';
 import 'package:halo/store.dart';
 import 'package:halo/theme.dart';
 import 'package:halo/ui/share_phone.dart';
@@ -35,15 +34,16 @@ void main() {
     }
 
     expect(find.text('Start sharing'), findsOneWidget);
-    expect(find.text('Off. The PC can only look'), findsOneWidget);
+    expect(find.text('Not allowed yet'), findsOneWidget);
+    expect(find.text('Open Accessibility'), findsOneWidget);
+    expect(find.text('Open app info'), findsOneWidget);
     await say({'phase': 'on', 'watched': true, 'control': true, 'error': null});
     expect(store.share.note, 'Your PC is watching');
-    expect(find.text('Allowed while you share'), findsOneWidget);
+    expect(find.text('Allowed'), findsOneWidget);
     await tester.tap(find.text('Stop sharing'));
     expect(asked, contains('stop'));
     await say({'phase': 'off', 'watched': false, 'control': true, 'error': 'Update Halo on the PC first.'});
     expect(find.text('Update Halo on the PC first.'), findsOneWidget);
-    expect(find.byType(OpenCard), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {

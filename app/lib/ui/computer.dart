@@ -21,13 +21,13 @@ class PcView extends StatelessWidget {
     final title = switch (s) { PcState.looking => 'Looking', PcState.off => 'Off', PcState.waking => 'Waking up', PcState.on => store.locked ? 'Locked' : 'On' };
     final note = store.message ??
         switch (s) {
-          PcState.looking => 'Finding ${store.info.name}.',
+          PcState.looking => 'Finding ${store.info.shown}.',
           PcState.off => sw == null ? 'Tap the ring to turn it on over Wi-Fi.' : 'Tap the ring to turn it on.',
           PcState.waking => 'This usually takes under a minute.',
           PcState.on => store.locked ? 'Open the screen to sign in.' : 'Ready to control.',
         };
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(store.info.name, style: Type.note(context)),
+      Text(store.info.shown, style: Type.note(context)),
       const SizedBox(height: 8),
       PowerRing(state: s, onTap: s == PcState.off ? store.turnOn : null),
       const SizedBox(height: 4),

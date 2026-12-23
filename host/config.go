@@ -34,8 +34,9 @@ type Esp struct {
 	ID     string `json:"id"`
 	Key    string `json:"key"` // hex, 32 bytes
 	Broker string `json:"broker"`
-	Method string `json:"method"` // "wol" or "button"
-	Ready  bool   `json:"ready"`  // true once an ESP32 has accepted the settings
+	Method string `json:"method"`          // "wol" or "button"
+	Ready  bool   `json:"ready"`           // true once an ESP32 has accepted the settings
+	Stale  bool   `json:"stale,omitempty"` // true when the next setup must use a new key
 }
 
 type Config struct {
@@ -164,6 +165,11 @@ func network() (addrs, macs []string) {
 	return addrs, macs
 }
 
+// pairing is what a phone needs to use the ESP32.
+func (e Esp) pairing() map[string]string {
+	return map[string]string{"i": e.ID, "k": e.Key, "b": e.Broker, "w": e.Method}
+}
+
 // pairing returns the code the phone scans or pastes. It is a secret.
 func (c *Config) pairing() string {
 	host, _ := os.Hostname()
@@ -173,7 +179,7 @@ func (c *Config) pairing() string {
 		"f": c.fingerprint(), "t": c.Token, "m": macs,
 	}
 	if c.Esp.Ready {
-		p["e"] = map[string]string{"i": c.Esp.ID, "k": c.Esp.Key, "b": c.Esp.Broker, "w": c.Esp.Method}
+		p["e"] = c.Esp.pairing()
 	}
 	raw, _ := json.Marshal(p)
 	return "halo:" + base64.RawURLEncoding.EncodeToString(raw)

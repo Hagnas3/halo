@@ -6,6 +6,11 @@ import 'package:crypto/crypto.dart';
 
 import 'pairing.dart';
 
+/// The PC answered, but it doesn't know this phone's key any more.
+class NotPaired extends HostError {
+  NotPaired() : super('This PC no longer accepts the pairing. Pair again.');
+}
+
 class HostError implements Exception {
   HostError(this.message);
   final String message;
@@ -39,17 +44,20 @@ class PcLink {
     }
     final res = await r.close().timeout(limit);
     final text = await utf8.decodeStream(res).timeout(limit);
-    if (res.statusCode == 401) throw HostError('This PC no longer accepts the pairing. Pair again.');
+    if (res.statusCode == 401) throw NotPaired();
     if (res.statusCode != 200) throw HostError(text.trim());
     return jsonDecode(text);
   }
 
   /// Tries every known address at once and returns the first status, or null.
+  /// Throws [NotPaired] when the PC has removed this phone.
   Future<Map<String, dynamic>?> status() async {
     final good = _good;
     if (good != null) {
       try {
         return await _call(good, 'GET', '/v1/status', null, const Duration(seconds: 3));
+      } on NotPaired {
+        rethrow;
       } catch (_) {
         _good = null;
       }
@@ -62,6 +70,8 @@ class PcLink {
           _good = a;
           won.complete(s);
         }
+      } on NotPaired catch (e) {
+        if (!won.isCompleted) won.completeError(e);
       } catch (_) {}
     }
 
@@ -102,6 +112,15 @@ class PcLink {
     if (_good == null) await status();
     return _good ?? (throw HostError('Your PC isn\'t reachable from here.'));
   }
+
+  /// Trades the shared key from the pairing code for one of this phone's own.
+  Future<String> enroll() async => (await _call(await _address(), 'POST', '/v1/enroll'))['token'];
+
+  /// Tells the PC that this phone has removed it.
+  Future<void> leave() async => _call(await _address(), 'POST', '/v1/leave');
+
+  Future<void> renamePhone(String id, String label) async => _call(await _address(), 'POST', '/v1/phones/$id', {'label': label});
+  Future<void> removePhone(String id) async => _call(await _address(), 'DELETE', '/v1/phones/$id');
 
   /// The phones that have used this PC's pairing.
   Future<List<Map<String, dynamic>>> phones() async => ((await _call(await _address(), 'GET', '/v1/phones')) as List).cast();

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -177,14 +178,83 @@ func TestPhonesAreRemembered(t *testing.T) {
 	}
 }
 
-func TestOnlyThisPcCanViewThePhone(t *testing.T) {
-	var relay phoneRelay
-	r := httptest.NewRequest("GET", "/v1/phone/view", nil)
-	r.RemoteAddr = "192.168.1.20:5000"
-	w := httptest.NewRecorder()
-	relay.serveViewer(w, r)
-	if w.Code != 403 {
-		t.Fatal(w.Code)
+func TestOnlyThisPcCanManagePhones(t *testing.T) {
+	f, cfg, _ := start(t)
+	h := newServer(cfg, f).handler()
+	for _, path := range []string{"/v1/pairing", "/v1/phones", "/v1/phone/view", "/v1/esp/ports"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Authorization", "Bearer "+cfg.Token)
+		r.RemoteAddr = "192.168.1.20:5000"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Fatal(path, w.Code)
+		}
+	}
+}
+
+func TestRemovingAPhoneShutsItOut(t *testing.T) {
+	_, cfg, ts := start(t)
+	call := func(method, path, token, id, body string) (int, map[string]any) {
+		t.Helper()
+		r, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		if id != "" {
+			r.Header.Set("X-Halo-Device", id)
+			r.Header.Set("X-Halo-Name", "Phone%20"+id[:1])
+		}
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var m map[string]any
+		json.NewDecoder(res.Body).Decode(&m)
+		return res.StatusCode, m
+	}
+	a, b := "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+	shared := cfg.Token
+	_, m := call("POST", "/v1/enroll", shared, a, "")
+	ta := m["token"].(string)
+	_, m = call("POST", "/v1/enroll", shared, b, "")
+	tb := m["token"].(string)
+	if _, m := call("GET", "/v1/status", ta, a, ""); m["enrolled"] != true {
+		t.Fatal(m)
+	}
+	if _, m := call("GET", "/v1/status", shared, a, ""); m["enrolled"] != false {
+		t.Fatal(m)
+	}
+	// A phone's own token can't read the pairing code or manage phones.
+	if c, _ := call("GET", "/v1/pairing", ta, a, ""); c != 403 {
+		t.Fatal(c)
+	}
+	if c, _ := call("DELETE", "/v1/phones/"+b, ta, a, ""); c != 403 {
+		t.Fatal(c)
+	}
+	if c, _ := call("POST", "/v1/phones/"+a, shared, "", `{"label":"Mine"}`); c != 200 || cfg.Phones[0].shown() != "Mine" || cfg.Phones[0].Name != "Phone a" {
+		t.Fatal(c, cfg.Phones)
+	}
+
+	live := dialPath(t, &Config{Token: ta}, ts, "/v1/phone")
+	expect(t, live, `{"on":false,"t":"watch"}`)
+	if _, m := call("GET", "/v1/status", shared, "", ""); m["phone"] != "Mine" {
+		t.Fatal(m)
+	}
+	if c, _ := call("DELETE", "/v1/phones/"+a, shared, "", ""); c != 200 {
+		t.Fatal(c)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, _, err := live.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatal("the removed phone is still connected", err)
+	}
+	for token, want := range map[string]int{ta: 401, shared: 401, tb: 200, cfg.Token: 200} {
+		if c, _ := call("GET", "/v1/status", token, "", ""); c != want {
+			t.Fatal(c, want)
+		}
+	}
+	if c, _ := call("POST", "/v1/leave", tb, b, ""); c != 200 || len(cfg.Phones) != 0 {
+		t.Fatal(c, cfg.Phones)
 	}
 }
 

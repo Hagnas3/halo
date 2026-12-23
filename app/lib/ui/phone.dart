@@ -31,7 +31,12 @@ class _PhoneViewState extends State<PhoneView> {
   }
 
   Future<void> _look() async {
-    final s = await widget.host.link?.status();
+    Map<String, dynamic>? s;
+    try {
+      s = await widget.host.link?.status();
+    } on NotPaired {
+      await widget.host.load(); // the key changed
+    }
     if (!mounted) return;
     setState(() => _phone = s?['phone'] as String? ?? '');
     _poll = Timer(const Duration(seconds: 2), _look);
@@ -168,7 +173,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   child: s.live && s.control == false
                       ? Padding(
                           padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                          child: Text('You can only look for now. To control the phone, open Share this phone in Halo\'s settings there, and choose Control from the PC.', style: Type.note(context), textAlign: TextAlign.center),
+                          child: Text('You can only look for now. To control the phone, open Share this phone in Halo\'s settings there, and allow Control from the PC.', style: Type.note(context), textAlign: TextAlign.center),
                         )
                       : const SizedBox(width: double.infinity),
                 ),

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -78,7 +77,10 @@ type Server struct {
 	started time.Time
 	phone   phoneRelay
 
-	phonesSaved time.Time // guarded by mu
+	// Guarded by mu.
+	phonesSaved time.Time
+	open        map[int]openRequest
+	nextOpen    int
 }
 
 func newServer(cfg *Config, s Screen) *Server {
@@ -90,25 +92,44 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /v1/status", s.status)
 	mux.HandleFunc("POST /v1/power", s.power)
 	mux.HandleFunc("GET /v1/ws", s.ws)
-	mux.HandleFunc("GET /v1/pairing", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/enroll", s.enroll)
+	mux.HandleFunc("POST /v1/leave", s.leave)
+	mux.HandleFunc("GET /v1/phone", func(w http.ResponseWriter, r *http.Request) {
+		s.phone.servePhone(w, r, s.phoneName(r))
+	})
+
+	// For the desktop app on this PC.
+	mux.HandleFunc("GET /v1/pairing", here(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		reply(w, map[string]string{"code": s.cfg.pairing()})
-	})
-	mux.HandleFunc("GET /v1/phone", s.phone.servePhone)
-	mux.HandleFunc("GET /v1/phone/view", s.phone.serveViewer)
-	mux.HandleFunc("GET /v1/phones", s.phones)
-	mux.HandleFunc("GET /v1/esp/ports", s.espPorts)
-	mux.HandleFunc("POST /v1/esp/setup", s.espSetup)
+	}))
+	mux.HandleFunc("GET /v1/phone/view", here(s.phone.serveViewer))
+	mux.HandleFunc("GET /v1/phones", here(s.phones))
+	mux.HandleFunc("POST /v1/phones/{id}", here(s.renamePhone))
+	mux.HandleFunc("DELETE /v1/phones/{id}", here(s.removePhone))
+	mux.HandleFunc("GET /v1/esp/ports", here(s.espPorts))
+	mux.HandleFunc("POST /v1/esp/setup", here(s.espSetup))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.Token)) != 1 {
+		r, done, ok := s.admit(r)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		defer done()
 		s.meet(r)
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// phoneName is what to call the phone that shares its screen.
+func (s *Server) phoneName(r *http.Request) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.find(caller(r)); i >= 0 {
+		return s.cfg.Phones[i].shown()
+	}
+	return r.URL.Query().Get("name")
 }
 
 func (s *Server) listen(ctx context.Context) error {
@@ -173,14 +194,22 @@ func reply(w http.ResponseWriter, v any) {
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	name, _ := os.Hostname()
+	addrs, _ := network()
 	s.mu.Lock()
-	esp := s.cfg.Esp.Ready
+	esp := s.cfg.Esp
 	s.mu.Unlock()
-	reply(w, map[string]any{
+	m := map[string]any{
 		"name": name, "version": version, "phone": s.phone.sharing(), "locked": s.screen.Locked(), "viewers": s.viewers.Load(),
-		"monitors": len(s.screen.Monitors()), "esp": esp,
+		"monitors": len(s.screen.Monitors()), "esp": esp.Ready,
+		// Where else this PC is reachable, such as over Tailscale, and whether the
+		// phone already has a token of its own.
+		"addrs": addrs, "enrolled": caller(r) != "",
 		"uptime": int(time.Since(s.started).Seconds()),
-	})
+	}
+	if esp.Ready && caller(r) != "" {
+		m["power"] = esp.pairing() // it can change after pairing
+	}
+	reply(w, m)
 }
 
 func (s *Server) power(w http.ResponseWriter, r *http.Request) {

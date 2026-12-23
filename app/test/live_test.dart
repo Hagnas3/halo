@@ -46,10 +46,12 @@ void main() {
       expect(await wrong.status(), isNull, reason: 'a different certificate must be refused');
       wrong.close();
 
+      PcLink.me = {'x-halo-device': '0123456789abcdef', 'x-halo-name': 'Pixel'};
       store = Store(File('${dir.path}/app.json'));
       pc = await store.pair(Pairing.fromJson(j)!);
       await Future<void>.delayed(const Duration(milliseconds: 800));
       expect(pc.state, PcState.on);
+      expect(pc.info.token, isNot(j['t']), reason: 'the phone trades the shared key for its own');
     });
 
     await tester.pumpWidget(MaterialApp(theme: haloTheme(Brightness.dark), home: RemoteView(pc)));
@@ -108,6 +110,21 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
+      // What the desktop app does: rename the phone, then remove it.
+      final me = PcLink.me;
+      PcLink.me = {};
+      final desk = PcLink(Pairing.fromJson({...pc.info.toJson(), 't': jsonDecode(await File('${dir.path}/config.json').readAsString())['token']})!);
+      final id = (await desk.phones()).single['id'] as String;
+      await desk.renamePhone(id, 'Mine');
+      final phone = (await desk.phones()).single;
+      expect([phone['name'], phone['label']], ['Pixel', 'Mine']);
+      await desk.removePhone(id);
+      desk.close();
+      PcLink.me = me;
+      pc.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(pc.unpaired, true, reason: 'a removed phone is shut out');
+      PcLink.me = {};
       store.dispose();
       host.kill();
       await host.exitCode;

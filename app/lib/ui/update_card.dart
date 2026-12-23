@@ -5,6 +5,7 @@ import '../net/updater.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../version.dart';
+import 'settings_kit.dart';
 
 bool updateWaits(Store s) => s.updater.release != null || (s.host?.old ?? false);
 
@@ -56,35 +57,30 @@ class UpdateCard extends StatelessWidget {
   }
 }
 
-/// The version in use, and a way to look for a newer one right now.
-class VersionLine extends StatelessWidget {
-  const VersionLine(this.store, {super.key});
+/// The version in use, with a button that looks for a newer one right now.
+class VersionRow extends StatelessWidget {
+  const VersionRow(this.store, {super.key});
   final Store store;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([store.updater, store.host]),
         builder: (context, _) {
-          final u = store.updater;
-          if (updateWaits(store)) return const SizedBox(width: double.infinity);
-          return Row(children: [
-            Expanded(
-              child: MorphText(
-                switch (u.state) {
-                  UpdateState.checking => 'Version $appVersion. Checking',
-                  UpdateState.current => 'Version $appVersion, the newest',
-                  UpdateState.failed => u.problem!,
-                  _ => 'Version $appVersion',
-                },
-                style: Type.note(context),
-              ),
-            ),
-            if (Updater.supported)
-              Press(
-                onTap: u.working ? null : u.check,
-                child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('Check for updates', style: Type.label(context).copyWith(fontSize: 14))),
-              ),
-          ]);
+          final u = store.updater, waits = updateWaits(store);
+          return SettingsRow(
+            icon: Icons.info_outline,
+            title: 'Version',
+            note: waits
+                ? '$appVersion, a newer one is ready'
+                : switch (u.state) {
+                    UpdateState.checking => appVersion,
+                    UpdateState.current => '$appVersion, the newest',
+                    UpdateState.failed => 'Couldn\'t check. Is the internet on?',
+                    _ => appVersion,
+                  },
+            // The card at the top has the update button, so there is never a second one.
+            trailing: waits || !Updater.supported ? null : SmallButton('Check for updates', busy: u.state == UpdateState.checking, onTap: u.check),
+          );
         },
       );
 }

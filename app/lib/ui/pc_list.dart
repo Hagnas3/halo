@@ -29,10 +29,10 @@ class PcControlView extends StatelessWidget {
 String _powerNote(Store s) => switch (s.pcs) {
       [] => 'Pair a PC to begin',
       [final pc] => switch (pc.state) {
-          PcState.looking => 'Finding ${pc.info.name}',
-          PcState.off => '${pc.info.name} is off',
-          PcState.waking => '${pc.info.name} is waking up',
-          PcState.on => '${pc.info.name} is on',
+          PcState.looking => 'Finding ${pc.info.shown}',
+          PcState.off => '${pc.info.shown} is off',
+          PcState.waking => '${pc.info.shown} is waking up',
+          PcState.on => '${pc.info.shown} is on',
         },
       _ => '${s.pcs.where((p) => p.state == PcState.on).length} of ${s.pcs.length} are on',
     };
@@ -41,7 +41,7 @@ String controlNote(Store s) {
   if (s.pcs.isEmpty) return 'Pair a PC to begin';
   return switch (s.pcs.where((p) => p.state == PcState.on).toList()) {
     [] => 'No PC is ready yet',
-    [final pc] => '${pc.info.name} is ready',
+    [final pc] => '${pc.info.shown} is ready',
     final l => '${l.length} PCs are ready',
   };
 }
@@ -91,7 +91,7 @@ class ControlView extends StatelessWidget {
 OpenCard _powerCard(BuildContext context, Pc pc, {VoidCallback? onTap}) => OpenCard(
       key: ObjectKey(pc),
       lit: pc.state == PcState.on,
-      title: pc.info.name,
+      title: pc.info.shown,
       note: switch (pc.state) {
         PcState.looking => 'Looking for it',
         PcState.off => 'Off. Tap to turn it on',

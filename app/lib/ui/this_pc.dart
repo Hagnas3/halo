@@ -7,8 +7,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../host.dart';
 import '../motion.dart';
 import '../net/pc_link.dart';
-import '../shell.dart';
 import '../theme.dart';
+import 'settings_kit.dart';
 
 /// The desktop app's part of Settings: the background helper, pairing a phone,
 /// and how this PC gets turned on.
@@ -43,39 +43,36 @@ class HostSettings extends StatelessWidget {
         if (host.error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(host.error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
       ]);
 
-  Widget _ready(BuildContext context) => Column(key: const ValueKey('ready'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Paired phones', style: Type.title(context)),
-        const SizedBox(height: 14),
-        PairedPhones(host.link!, key: ObjectKey(host.link)),
-        OpenCard(icon: Icons.qr_code_2, title: 'Pair a phone', note: 'Show the code to scan', page: () => PairingCode(host)),
-        const SizedBox(height: 36),
-        Text('This PC', style: Type.title(context)),
-        const SizedBox(height: 14),
-        OpenCard(
-          icon: Icons.power_settings_new,
-          title: 'Turning on',
-          note: host.espReady ? 'The ESP32 is set up' : 'Set up the ESP32',
-          page: () => Builder(
-            builder: (context) => EspSetup(host.link!, onDone: () {
-              host.load();
-              Navigator.of(context).pop();
-            }),
+  Widget _ready(BuildContext context) => Column(key: const ValueKey('ready'), children: [
+        PairedPhones(host, key: ObjectKey(host.link)),
+        SettingsGroup(title: 'This PC', children: [
+          SettingsRow(
+            icon: Icons.power_settings_new,
+            title: 'Turning on',
+            note: host.espReady ? 'The ESP32 is set up' : 'Set up the ESP32',
+            page: () => Builder(
+              builder: (context) => EspSetup(host.link!, onDone: () {
+                host.load();
+                Navigator.of(context).pop();
+              }),
+            ),
           ),
-        ),
+        ]),
       ]);
 }
 
 /// Who this PC is paired with, kept up to date while the page is open.
 class PairedPhones extends StatefulWidget {
-  const PairedPhones(this.link, {super.key});
-  final PcLink link;
+  const PairedPhones(this.host, {super.key});
+  final HostModel host;
 
   @override
   State<PairedPhones> createState() => _PairedPhonesState();
 }
 
 class _PairedPhonesState extends State<PairedPhones> {
-  List<Map<String, dynamic>>? _phones;
+  List<Map<String, dynamic>> _phones = [];
+  bool _loaded = false;
   Timer? _again;
 
   @override
@@ -85,10 +82,16 @@ class _PairedPhonesState extends State<PairedPhones> {
   }
 
   Future<void> _load() async {
+    _again?.cancel();
     try {
-      final l = await widget.link.phones();
+      final l = await widget.host.link!.phones();
       l.sort((a, b) => (a['ago'] as int).compareTo(b['ago'] as int));
-      if (mounted) setState(() => _phones = l);
+      if (mounted) {
+        setState(() {
+          _phones = l;
+          _loaded = true;
+        });
+      }
     } catch (_) {} // the helper may be restarting
     if (mounted) _again = Timer(const Duration(seconds: 4), _load);
   }
@@ -99,46 +102,46 @@ class _PairedPhonesState extends State<PairedPhones> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = Tone.of(context), phones = _phones;
-    return AnimatedSize(
-      duration: kQuick,
-      curve: kEase,
-      alignment: Alignment.topLeft,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SizedBox(width: double.infinity),
-        if (phones != null && phones.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: Text('None seen yet. A phone you paired earlier shows up once it has the newest Halo.', style: Type.note(context)),
-          ),
-        for (final p in phones ?? const <Map<String, dynamic>>[])
-          Padding(
-            key: ValueKey(p['id']),
-            padding: const EdgeInsets.only(bottom: 18),
-            child: Row(children: [
-              Icon(Icons.smartphone, size: 26, color: t.ink),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(p['name'] as String, style: Type.body(context).copyWith(fontSize: 18, fontWeight: FontWeight.w500)),
-                  MorphText(seenNote(p['ago'] as int), style: Type.note(context)),
-                ]),
-              ),
-            ]),
-          ),
-      ]),
+  Widget _page(Map<String, dynamic> p) {
+    final id = p['id'] as String, label = p['label'] as String? ?? '';
+    return DevicePage(
+      name: p['name'] as String,
+      label: label.isEmpty ? null : label,
+      removeText: widget.host.espReady
+          ? 'It can\'t see or control this PC any more until you pair it again. It could still turn the PC on until you set up the ESP32 again under Turning on.'
+          : 'It can\'t see or control this PC any more until you pair it again.',
+      onRename: (name) async {
+        await widget.host.link!.renamePhone(id, name);
+        await _load();
+      },
+      onRemove: () async {
+        await widget.host.link!.removePhone(id);
+        await widget.host.load(); // the PC has a new pairing code now
+      },
     );
   }
+
+  @override
+  Widget build(BuildContext context) => SettingsGroup(title: 'Paired phones', footer: _loaded && _phones.isEmpty ? 'No phone yet. One you paired earlier shows up once it has the newest Halo.' : null, children: [
+        for (final p in _phones)
+          SettingsRow(
+            key: ValueKey(p['id']),
+            icon: Icons.smartphone,
+            title: (p['label'] as String? ?? '').isEmpty ? p['name'] as String : p['label'] as String,
+            note: (p['label'] as String? ?? '').isEmpty ? null : p['name'] as String,
+            value: seenNote(p['ago'] as int),
+            page: () => _page(p),
+          ),
+        SettingsRow(icon: Icons.add, title: 'Pair a phone', page: () => PairingCode(widget.host)),
+      ]);
 }
 
 String seenNote(int seconds) => switch (seconds) {
-      < 20 => 'Connected now',
-      < 3600 => 'Last connected ${seconds ~/ 60 < 2 ? 'a minute' : '${seconds ~/ 60} minutes'} ago',
-      < 86400 => 'Last connected ${seconds ~/ 3600 < 2 ? 'an hour' : '${seconds ~/ 3600} hours'} ago',
-      < 172800 => 'Last connected yesterday',
-      _ => 'Last connected ${seconds ~/ 86400} days ago',
+      < 20 => 'Connected',
+      < 3600 => '${seconds ~/ 60 < 1 ? 1 : seconds ~/ 60} min ago',
+      < 86400 => '${seconds ~/ 3600} h ago',
+      < 172800 => 'Yesterday',
+      _ => '${seconds ~/ 86400} days ago',
     };
 
 class PairingCode extends StatefulWidget {

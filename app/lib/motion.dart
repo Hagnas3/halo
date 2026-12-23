@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -191,12 +192,14 @@ class HaloButton extends StatelessWidget {
 }
 
 class Field extends StatelessWidget {
-  const Field(this.label, {super.key, required this.controller, this.obscure = false, this.lines = 1, this.number = false, this.hint});
+  const Field(this.label, {super.key, required this.controller, this.obscure = false, this.lines = 1, this.number = false, this.hint, this.autofocus = false, this.max, this.onDone});
   final String label;
   final String? hint;
   final TextEditingController controller;
-  final bool obscure, number;
+  final bool obscure, number, autofocus;
   final int lines;
+  final int? max;
+  final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context) {
@@ -208,6 +211,9 @@ class Field extends StatelessWidget {
       TextField(
         controller: controller,
         obscureText: obscure,
+        autofocus: autofocus,
+        inputFormatters: [if (max != null) LengthLimitingTextInputFormatter(max)],
+        onSubmitted: onDone == null ? null : (_) => onDone!(),
         autocorrect: false,
         enableSuggestions: false,
         maxLines: lines,
@@ -223,10 +229,46 @@ class Field extends StatelessWidget {
 
 /// Asks before something that can't be undone with a tap. True means yes.
 Future<bool> confirm(BuildContext context, {required String title, required String text, required String yes, required String no}) async =>
-    await showGeneralDialog<bool>(
+    await _dialog<bool>(
+      context,
+      no,
+      (context) => [
+        Text(title, style: Type.title(context)),
+        const SizedBox(height: 8),
+        Text(text, style: Type.note(context)),
+        const SizedBox(height: 24),
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          HaloButton(yes, primary: true, onTap: () => Navigator.of(context).pop(true)),
+          HaloButton(no, onTap: () => Navigator.of(context).pop(false)),
+        ]),
+      ],
+    ) ??
+    false;
+
+/// Asks for a device's new name. An empty name brings [original] back. Null
+/// means that nothing should change.
+Future<String?> askName(BuildContext context, String now, String original) async {
+  final name = TextEditingController(text: now)..selection = TextSelection(baseOffset: 0, extentOffset: now.length);
+  return _dialog<String>(
+    context,
+    'Cancel',
+    (context) => [
+      Text('Rename', style: Type.title(context)),
+      const SizedBox(height: 16),
+      Field('Name', controller: name, hint: original, autofocus: true, max: 40, onDone: () => Navigator.of(context).pop(name.text)),
+      const SizedBox(height: 20),
+      Wrap(spacing: 12, runSpacing: 12, children: [
+        HaloButton('Save', primary: true, onTap: () => Navigator.of(context).pop(name.text)),
+        HaloButton('Cancel', onTap: () => Navigator.of(context).pop()),
+      ]),
+    ],
+  );
+}
+
+Future<T?> _dialog<T>(BuildContext context, String dismiss, List<Widget> Function(BuildContext context) content) => showGeneralDialog<T>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: no,
+      barrierLabel: dismiss,
       barrierColor: Colors.black.withValues(alpha: .55),
       transitionDuration: const Duration(milliseconds: 280),
       transitionBuilder: (c, a, _, w) {
@@ -234,31 +276,24 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
         return FadeTransition(opacity: e, child: ScaleTransition(scale: Tween(begin: stillMotion(c) ? 1.0 : .95, end: 1.0).animate(e), child: w));
       },
       pageBuilder: (context, _, _) => SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Material(
-                color: Tone.of(context).raised,
-                borderRadius: BorderRadius.circular(24),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(title, style: Type.title(context)),
-                    const SizedBox(height: 8),
-                    Text(text, style: Type.note(context)),
-                    const SizedBox(height: 24),
-                    Wrap(spacing: 12, runSpacing: 12, children: [
-                      HaloButton(yes, primary: true, onTap: () => Navigator.of(context).pop(true)),
-                      HaloButton(no, onTap: () => Navigator.of(context).pop(false)),
-                    ]),
-                  ]),
+        child: Padding(
+          padding: MediaQuery.viewInsetsOf(context), // stay above the keyboard
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Material(
+                  color: Tone.of(context).raised,
+                  borderRadius: BorderRadius.circular(24),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: content(context)),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ) ??
-    false;
+    );

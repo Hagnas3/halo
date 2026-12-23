@@ -47,7 +47,7 @@ class ShareLink extends ChangeNotifier {
     notifyListeners();
     try {
       final addrs = await link.addresses();
-      await _android.invokeMethod('start', {'addrs': addrs, 'port': link.pc.port, 'fingerprint': link.pc.fingerprint, 'token': link.pc.token, 'name': link.pc.name});
+      await _android.invokeMethod('start', {'addrs': addrs, 'port': link.pc.port, 'fingerprint': link.pc.fingerprint, 'token': link.pc.token, 'name': link.pc.shown});
     } catch (e) {
       if (_gone) return;
       error = e is HostError ? e.message : 'Sharing didn\'t start. Try again.';

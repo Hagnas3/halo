@@ -15,9 +15,9 @@ void main() {
     final store = Store(File('unused'));
     await tester.pumpWidget(MediaQuery(
       data: const MediaQueryData(disableAnimations: true),
-      child: MaterialApp(theme: haloTheme(Brightness.dark), home: Scaffold(body: Column(children: [UpdateCard(store), VersionLine(store)]))),
+      child: MaterialApp(theme: haloTheme(Brightness.dark), home: Scaffold(body: Column(children: [UpdateCard(store), VersionRow(store)]))),
     ));
-    expect(find.text('Version $appVersion'), findsOneWidget);
+    expect(find.text(appVersion), findsOneWidget);
     expect(find.byType(HaloButton), findsNothing);
 
     store.updater
@@ -27,7 +27,7 @@ void main() {
     await tester.pump();
     expect(find.text('Halo 99.0.0 is ready'), findsOneWidget);
     expect(find.byType(HaloButton), findsOneWidget);
-    expect(find.text('Version $appVersion'), findsNothing);
+    expect(find.text('$appVersion, a newer one is ready'), findsOneWidget);
 
     store.updater
       ..state = UpdateState.downloading
@@ -40,9 +40,9 @@ void main() {
   });
 
   test('says when a phone was last here', () {
-    expect(seenNote(3), 'Connected now');
-    expect(seenNote(65), 'Last connected a minute ago');
-    expect(seenNote(7300), 'Last connected 2 hours ago');
-    expect(seenNote(90000), 'Last connected yesterday');
+    expect(seenNote(3), 'Connected');
+    expect(seenNote(25), '1 min ago');
+    expect(seenNote(7300), '2 h ago');
+    expect(seenNote(90000), 'Yesterday');
   });
 }

@@ -42,6 +42,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final host = widget.store.host;
     return PageBody(
+      top: true,
       action: ListenableBuilder(
         listenable: Listenable.merge([widget.store.updater, host]),
         builder: (context, _) => _Gear(widget.store, news: updateWaits(widget.store)),
@@ -77,7 +78,7 @@ class _Gear extends StatelessWidget {
       label: news ? 'Settings, an update is ready' : 'Settings',
       onTap: () {
         final box = context.findRenderObject()! as RenderBox;
-        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, SettingsView(store)));
+        Navigator.of(context).push(growRoute(box.localToGlobal(Offset.zero) & box.size, SettingsView(store), top: true));
       },
       child: SizedBox.square(
         dimension: 48,
@@ -164,10 +165,10 @@ class OpenCard extends StatelessWidget {
 }
 
 /// Opens a page by growing it out of [from], and folds it back on return.
-Route<T> growRoute<T>(Rect from, Widget page) => PageRouteBuilder<T>(
+Route<T> growRoute<T>(Rect from, Widget page, {bool top = false}) => PageRouteBuilder<T>(
       transitionDuration: const Duration(milliseconds: 460),
       reverseTransitionDuration: const Duration(milliseconds: 340),
-      pageBuilder: (_, _, _) => PageBody(back: true, child: page),
+      pageBuilder: (_, _, _) => PageBody(back: true, top: top, child: page),
       transitionsBuilder: (context, a, _, w) {
         if (stillMotion(context)) return FadeTransition(opacity: a, child: w);
         final e = CurvedAnimation(parent: a, curve: kEase, reverseCurve: Curves.easeInOutCubic);
@@ -194,10 +195,11 @@ class _Window extends CustomClipper<RRect> {
   bool shouldReclip(_Window o) => o.r != r;
 }
 
-/// The frame of every page: centred, scrollable, with an optional way back.
+/// The frame of every page: scrollable, with an optional way back. The content
+/// sits in the middle, or starts at the [top].
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, this.back = false, this.action, required this.child});
-  final bool back;
+  const PageBody({super.key, this.back = false, this.top = false, this.action, required this.child});
+  final bool back, top;
   final Widget? action;
   final Widget child;
 
@@ -222,10 +224,10 @@ class PageBody extends StatelessWidget {
             Expanded(
               child: LayoutBuilder(
                 builder: (_, box) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                  padding: EdgeInsets.fromLTRB(24, top ? 12 : 24, 24, 32),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: (box.maxHeight - 56).clamp(0, double.infinity), minWidth: double.infinity),
-                    child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: child)),
+                    child: Align(alignment: top ? Alignment.topCenter : Alignment.center, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: child)),
                   ),
                 ),
               ),
