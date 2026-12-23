@@ -65,7 +65,6 @@ On Linux or macOS, `halo-host run` serves a drawn test screen, for working on th
 ## Known limits
 
 - No sound or clipboard yet.
-- A folder on the phone has to be empty before the PC can delete it.
 - Some full-screen games show a black picture. Borderless window mode helps.
 - Ctrl+Alt+Del can't be sent.
 
@@ -82,6 +81,12 @@ Control is separate and off by default: it is an accessibility service
 (`ControlService.kt`) that the user switches on in Android's settings, and it
 acts only on input that arrives while the screen is shared.
 
+## Fingerprint lock
+
+The phone app asks for the fingerprint, or the phone's PIN, once each time it is
+launched. It can be switched off in Settings. It keeps others out of the app; it
+doesn't encrypt the pairing.
+
 ## Files
 
 **The PC's files on the phone.** The helper answers `/v1/files` for paired phones.
@@ -94,6 +99,7 @@ the drive has one.
 turns it on under Share this phone. `FilesService.kt` then keeps a line open to
 each paired PC, so nothing listens on the phone. Only the desktop app on that PC
 can use it (`/v1/phones/{id}/files` answers this PC only), and only inside the
-phone's shared storage. Deleting there is permanent.
+phone's shared storage. Deleted things move to a hidden folder, `.Halo bin`, and
+stay there until they are restored or the bin is emptied from the PC.
 
 Copies never replace a file: they get a number instead.

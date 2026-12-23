@@ -5,6 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/url"
@@ -141,6 +145,81 @@ func TestPcFiles(t *testing.T) {
 	}
 }
 
+func TestMoveAndRename(t *testing.T) {
+	t.Setenv("HALO_DATA", filepath.Join(t.TempDir(), "Halo"))
+	os.MkdirAll(dataDir(), 0o700)
+	dir := t.TempDir()
+	in := func(s ...string) string { return filepath.Join(append([]string{dir}, s...)...) }
+	os.MkdirAll(in("Sub", "Deep"), 0o700)
+	for _, n := range []string{"a.txt", "b.txt", "Sub/a.txt"} {
+		os.WriteFile(in(n), []byte(n), 0o600)
+	}
+	run := func(path, name, to string) error {
+		return filesCommand([]string{"move", path, name, to}, nil, io.Discard)
+	}
+	if err := run(in("a.txt"), "b.txt", dir); err == nil {
+		t.Fatal("took a name in use")
+	}
+	if err := run(in("a.txt"), "A.txt", dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(in("A.txt"), "a.txt", in("Sub")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(in("Sub", "a (2).txt")); string(b) != "a.txt" {
+		t.Fatal("not moved under a free name", string(b))
+	}
+	if b, _ := os.ReadFile(in("Sub", "a.txt")); string(b) != "Sub/a.txt" {
+		t.Fatal("overwritten")
+	}
+	for _, to := range []string{in("Sub"), in("Sub", "Deep"), dataDir()} {
+		if err := run(in("Sub"), "Sub", to); err == nil {
+			t.Fatal("moved into", to)
+		}
+	}
+	if err := run(dataDir(), "x", dir); err != errPrivate {
+		t.Fatal(err)
+	}
+}
+
+func TestThumbnail(t *testing.T) {
+	dir := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 500))
+	draw.Draw(img, image.Rect(0, 0, 500, 500), image.NewUniform(color.RGBA{255, 0, 0, 255}), image.Point{}, draw.Src)
+	var plain bytes.Buffer
+	jpeg.Encode(&plain, img, nil)
+	// The same picture, marked as lying on its side (orientation 6).
+	exif := "\xff\xe1\x00\x22Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	turned := append([]byte("\xff\xd8"+exif), plain.Bytes()[2:]...)
+	for name, c := range map[string]struct {
+		data []byte
+		w, h int
+	}{"plain.jpg": {plain.Bytes(), 320, 160}, "turned.jpg": {turned, 160, 320}} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, c.data, 0o600)
+		b, err := thumbnail(p)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		got, err := jpeg.Decode(bytes.NewReader(b))
+		if err != nil || got.Bounds().Dx() != c.w || got.Bounds().Dy() != c.h {
+			t.Fatal(name, err, got.Bounds())
+		}
+		// Red is left, and on top once turned upright.
+		if r, _, _, _ := got.At(5, 5).RGBA(); r < 0xf000 {
+			t.Error(name, "red is in the wrong place")
+		}
+		if r, _, _, _ := got.At(c.w-5, c.h-5).RGBA(); r > 0x1000 {
+			t.Error(name, "turned the wrong way")
+		}
+	}
+	p := filepath.Join(dir, "no.png")
+	os.WriteFile(p, []byte("not a picture"), 0o600)
+	if _, err := thumbnail(p); err == nil {
+		t.Fatal("made a picture of text")
+	}
+}
+
 func TestKeysStayPrivate(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HALO_DATA", filepath.Join(dir, "Halo"))
@@ -158,6 +237,9 @@ func TestKeysStayPrivate(t *testing.T) {
 	for _, p := range paths {
 		if err := filesCommand([]string{"get", p}, nil, io.Discard); err != errPrivate {
 			t.Error("get", p, err)
+		}
+		if err := filesCommand([]string{"thumb", p}, nil, io.Discard); err != errPrivate {
+			t.Error("thumb", p, err)
 		}
 		if err := filesCommand([]string{"list", p}, nil, io.Discard); err != errPrivate {
 			t.Error("list", p, err)

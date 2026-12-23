@@ -44,6 +44,8 @@ func userCommand(args ...string) (*exec.Cmd, func(), error) {
 	return c, func() { tok.Close() }, nil
 }
 
+const errOtherDrive = windows.ERROR_NOT_SAME_DEVICE
+
 func places() []fileItem {
 	out := []fileItem{}
 	for _, k := range []struct {

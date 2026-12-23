@@ -30,6 +30,15 @@ class Store extends ChangeNotifier {
   /// Lets paired PCs browse this phone's files.
   FilesLink get files => _files ??= FilesLink()..addListener(notifyListeners);
 
+  /// Whether launching Halo asks for the fingerprint.
+  bool locks = true;
+
+  Future<void> setLocks(bool on) async {
+    locks = on;
+    notifyListeners();
+    await File('${_file.parent.path}/unlocked').writeAsString(on ? 'no' : 'yes', flush: true);
+  }
+
   /// The helper on this same computer. Null on phones.
   final HostModel? host = HostModel.isHost ? HostModel() : null;
 
@@ -43,6 +52,9 @@ class Store extends ChangeNotifier {
         if (Pairing.fromJson(x) case final p?) s._add(p);
       }
     } catch (_) {}
+    try {
+      s.locks = (await File('$dir/unlocked').readAsString()).trim() != 'yes';
+    } catch (_) {} // never changed
     if (Platform.isAndroid) unawaited(s._followFiles());
     return s;
   }

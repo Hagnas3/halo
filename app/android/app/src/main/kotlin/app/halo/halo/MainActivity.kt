@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var share: MethodChannel? = null
     private var files: FilesBridge? = null
+    private var lock: AppLock? = null
     private var target: Bundle? = null // the PC to share with, while Android asks
 
     private val results = object : BroadcastReceiver() {
@@ -50,6 +51,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         shareChannel(flutterEngine)
+        lock = AppLock(this, flutterEngine.dartExecutor.binaryMessenger)
         files = FilesBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         ContextCompat.registerReceiver(this, results, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "halo/update").apply {
@@ -138,6 +140,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(code, result, data)
+        lock?.answered(code, result == RESULT_OK)
         if (code != ASK_SCREEN) return
         val pc = target ?: return
         target = null
@@ -155,6 +158,8 @@ class MainActivity : FlutterActivity() {
         share?.setMethodCallHandler(null)
         share = null
         files?.close()
+        lock?.close()
+        lock = null
         files = null
         unregisterReceiver(results)
         channel?.setMethodCallHandler(null)

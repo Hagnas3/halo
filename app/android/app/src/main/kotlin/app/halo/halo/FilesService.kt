@@ -10,12 +10,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaScannerConnection
+import android.media.ThumbnailUtils
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Size
+import android.webkit.MimeTypeMap
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -89,12 +98,17 @@ class FilesService : Service() {
         super.onDestroy()
     }
 
-    private fun roots(): List<PhoneFiles.Root> {
-        fun public(name: String, kind: String) = PhoneFiles.Root(name, Environment.getExternalStoragePublicDirectory(kind))
+    /** The phone's own storage, and any memory cards. */
+    private fun volumes(): List<File> {
         @Suppress("DEPRECATION")
         val inner = Environment.getExternalStorageDirectory()
         // The app's own folder on a memory card shows where the card is.
-        val cards = getExternalFilesDirs(null).filterNotNull().drop(1).mapNotNull { f -> f.path.substringBefore("/Android/data", "").ifEmpty { null }?.let(::File) }
+        return listOf(inner) + getExternalFilesDirs(null).filterNotNull().drop(1).mapNotNull { f -> f.path.substringBefore("/Android/data", "").ifEmpty { null }?.let(::File) }
+    }
+
+    private fun roots(): List<PhoneFiles.Root> {
+        fun public(name: String, kind: String) = PhoneFiles.Root(name, Environment.getExternalStoragePublicDirectory(kind))
+        val all = volumes()
         return listOf(
             PhoneFiles.Root("Camera", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera")),
             public("Pictures", Environment.DIRECTORY_PICTURES),
@@ -102,14 +116,14 @@ class FilesService : Service() {
             public("Documents", Environment.DIRECTORY_DOCUMENTS),
             public("Videos", Environment.DIRECTORY_MOVIES),
             public("Music", Environment.DIRECTORY_MUSIC),
-            PhoneFiles.Root("All files", inner),
-        ) + cards.map { PhoneFiles.Root("Memory card", it) }
+            PhoneFiles.Root("All files", all.first()),
+        ) + all.drop(1).map { PhoneFiles.Root("Memory card", it) }
     }
 
     /** The line to one PC. It keeps trying, less and less often. */
     private inner class Line(pc: JSONObject) : PcSocket.Events {
         private val id = pc.getString("id")
-        private val files = PhoneFiles(roots()) { MediaScannerConnection.scanFile(this@FilesService, arrayOf(it.path), null, null) }
+        private val files = PhoneFiles(roots(), volumes()) { MediaScannerConnection.scanFile(this@FilesService, arrayOf(it.path), null, null) }
         private var misses = 0
         private var closed = false
         private val socket = PcSocket(
@@ -165,13 +179,14 @@ class FilesService : Service() {
                             if (!r.isSuccessful) throw Refused("The copy stopped halfway.")
                             files.put(path, name, m.getLong("size"), r.body!!.byteStream())
                         }
-                        ok()
+                        ok {}
                     }
                     "folder" -> files.folder(path, name).body()
-                    "delete" -> {
-                        files.delete(path)
-                        ok()
-                    }
+                    "move" -> ok { files.move(path, name, m.getString("to")) }
+                    "delete" -> ok { files.delete(path) }
+                    "restore" -> ok { files.restore(path) }
+                    "empty" -> ok { files.empty() }
+                    "thumb" -> thumbnail(files.file(path)).toRequestBody("image/jpeg".toMediaType())
                     else -> throw Refused("Update Halo on the phone first.")
                 }
             } catch (e: Exception) {
@@ -182,7 +197,39 @@ class FilesService : Service() {
         }
 
         private fun JSONObject.body() = toString().toRequestBody("application/json".toMediaType())
-        private fun ok() = JSONObject().put("ok", true).body()
+        private fun ok(work: () -> Unit): RequestBody {
+            work()
+            return JSONObject().put("ok", true).body()
+        }
+    }
+
+    /** A small picture of a photo or video. Android turns it upright. */
+    private fun thumbnail(f: File): ByteArray {
+        val video = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())?.startsWith("video/") == true
+        val small = if (Build.VERSION.SDK_INT >= 29) {
+            val size = Size(320, 320)
+            if (video) ThumbnailUtils.createVideoThumbnail(f, size, null) else ThumbnailUtils.createImageThumbnail(f, size, null)
+        } else {
+            @Suppress("DEPRECATION")
+            if (video) ThumbnailUtils.createVideoThumbnail(f.path, MediaStore.Video.Thumbnails.MINI_KIND) else olderThumbnail(f)
+        } ?: throw Refused("There is no small picture of this.")
+        return ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    }
+
+    /** Android 8 and 9 have no ready way to do this for a file. */
+    private fun olderThumbnail(f: File): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        o.inJustDecodeBounds = false
+        o.inSampleSize = (maxOf(o.outWidth, o.outHeight) / 320).coerceAtLeast(1)
+        val b = BitmapFactory.decodeFile(f.path, o) ?: return null
+        val turn = when (runCatching { ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return b
+        }
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(turn) }, true)
     }
 
     private fun notification(): Notification {

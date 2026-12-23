@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'shell.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'ui/lock.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,6 @@ class HaloApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: haloTheme(Brightness.light),
         darkTheme: haloTheme(Brightness.dark),
-        home: Shell(store),
+        home: LockGate(store, child: Shell(store)),
       );
 }

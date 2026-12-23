@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'pc_link.dart';
 
@@ -15,16 +16,15 @@ class FileItem {
 }
 
 class FileListing {
-  FileListing(this.items, {this.more = false, this.bin = false});
+  FileListing(this.items, {this.more = false, this.bin = false, this.trash = false});
 
-  /// Folders first, then by name. The first page keeps its own order.
   final List<FileItem> items;
 
   /// There are more than could be listed.
   final bool more;
 
-  /// The device has a recycle bin here.
-  final bool bin;
+  /// Deleted things go to a bin here, and this is the phone's bin itself.
+  final bool bin, trash;
 }
 
 /// Thrown out of a copy that the user stopped.
@@ -33,8 +33,15 @@ class Stopped implements Exception {}
 /// The files of a paired device. A phone reads the PC's, and the desktop app
 /// reads a phone's through the helper. Both speak the same way.
 class RemoteFiles {
-  RemoteFiles.pc(this.link) : _base = '/v1/files';
-  RemoteFiles.phone(this.link, String id) : _base = '/v1/phones/$id/files';
+  RemoteFiles.pc(this.link)
+      : _base = '/v1/files',
+        phone = false;
+  RemoteFiles.phone(this.link, String id)
+      : _base = '/v1/phones/$id/files',
+        phone = true;
+
+  /// The files are on a phone.
+  final bool phone;
   final PcLink link;
   final String _base;
 
@@ -59,10 +66,7 @@ class RemoteFiles {
   Future<FileListing> list(String path) async {
     final j = await _json('GET', '', {'path': path});
     final items = [for (final x in j['items'] as List) FileItem.fromJson(x)];
-    if (path.isNotEmpty) {
-      items.sort((a, b) => a.dir != b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    }
-    return FileListing(items, more: j['more'] == true, bin: j['bin'] == true);
+    return FileListing(items, more: j['more'] == true, bin: j['bin'] == true, trash: j['trash'] == true);
   }
 
   /// [moved] hears how many bytes arrived, and stops the copy by returning false.
@@ -89,6 +93,19 @@ class RemoteFiles {
   }
 
   Future<void> delete(FileItem f) => _json('POST', '/delete', {'path': f.path});
+
+  /// Renames, or moves to the folder [to].
+  Future<void> move(FileItem f, String name, String to) => _json('POST', '/move', {'path': f.path, 'name': name, 'to': to});
+  Future<void> restore(FileItem f) => _json('POST', '/restore', {'path': f.path});
+  Future<void> empty() => _json('POST', '/empty', {});
+
+  /// A small JPEG of a picture.
+  Future<Uint8List> thumb(FileItem f) async {
+    final res = await _send('GET', '/thumb', {'path': f.path}, limit: const Duration(seconds: 25));
+    final b = BytesBuilder(copy: false);
+    await res.forEach(b.add);
+    return b.takeBytes();
+  }
   Future<String> folder(String dir, String name) async => (await _json('POST', '/folder', {'path': dir, 'name': name}))['path'];
 }
 

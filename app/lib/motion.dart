@@ -252,15 +252,17 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
 
 /// Asks for a device's new name. An empty name brings [original] back. Null
 /// means that nothing should change.
-Future<String?> askName(BuildContext context, String now, String original) async {
-  final name = TextEditingController(text: now)..selection = TextSelection(baseOffset: 0, extentOffset: now.length);
+Future<String?> askName(BuildContext context, String now, String original, {String title = 'Rename', int max = 40}) async {
+  // The ending of a file name stays out of the selection.
+  final dot = max > 40 ? now.lastIndexOf('.') : 0;
+  final name = TextEditingController(text: now)..selection = TextSelection(baseOffset: 0, extentOffset: dot > 0 ? dot : now.length);
   return _dialog<String>(
     context,
     'Cancel',
     (context) => [
-      Text('Rename', style: Type.title(context)),
+      Text(title, style: Type.title(context)),
       const SizedBox(height: 16),
-      Field('Name', controller: name, hint: original, autofocus: true, max: 40, onDone: () => Navigator.of(context).pop(name.text)),
+      Field('Name', controller: name, hint: original, autofocus: true, max: max, onDone: () => Navigator.of(context).pop(name.text)),
       const SizedBox(height: 20),
       Wrap(spacing: 12, runSpacing: 12, children: [
         HaloButton('Save', primary: true, onTap: () => Navigator.of(context).pop(name.text)),

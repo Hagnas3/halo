@@ -7,12 +7,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 func userCommand(args ...string) (*exec.Cmd, func(), error) {
 	exe, err := os.Executable()
 	return exec.Command(exe, args...), func() {}, err
 }
+
+const errOtherDrive = syscall.EXDEV
 
 func places() []fileItem {
 	home, _ := os.UserHomeDir()

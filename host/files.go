@@ -172,13 +172,14 @@ func makeDir(dir, name string) (string, error) {
 	return p, explain(os.Mkdir(p, 0o755))
 }
 
-func deleteFile(path string) error {
+// movable keeps drives, the folders everyone has, and Halo's own keys in place.
+func movable(path string) error {
 	if err := allowed(path); err != nil {
 		return err
 	}
 	path = filepath.Clean(path)
 	if filepath.Dir(path) == path || slices.ContainsFunc(places(), func(p fileItem) bool { return strings.EqualFold(filepath.Clean(p.Path), path) }) {
-		return errors.New("Halo doesn't delete that folder.")
+		return errors.New("Halo doesn't move or delete that folder.")
 	}
 	// A folder that holds Halo's keys can't go either.
 	if own, err := filepath.EvalSymlinks(dataDir()); err == nil {
@@ -186,10 +187,44 @@ func deleteFile(path string) error {
 			return errPrivate
 		}
 	}
-	if _, err := os.Lstat(path); err != nil {
+	_, err := os.Lstat(path)
+	return explain(err)
+}
+
+func deleteFile(path string) error {
+	if err := movable(path); err != nil {
+		return err
+	}
+	return explain(recycle(filepath.Clean(path)))
+}
+
+// moveFile renames something, or moves it to another folder. Something that has
+// the name already stays: a rename then fails, and a move picks a free name.
+func moveFile(path, name, to string) error {
+	if err := movable(path); err != nil {
+		return err
+	}
+	if err := allowed(to); err != nil {
+		return err
+	}
+	path, to = filepath.Clean(path), filepath.Clean(to)
+	if to == path || strings.HasPrefix(to, path+string(filepath.Separator)) {
+		return errors.New("A folder can't go into itself.")
+	}
+	p := filepath.Join(to, cleanName(name))
+	if to != filepath.Dir(path) {
+		p = freeName(to, cleanName(name))
+	} else if there, err := os.Lstat(p); err == nil {
+		// Changing only capital letters finds the file itself.
+		if own, err := os.Lstat(path); err != nil || !os.SameFile(there, own) {
+			return errors.New("Something here already has that name.")
+		}
+	}
+	if err := os.Rename(path, p); errors.Is(err, errOtherDrive) {
+		return errors.New("Halo can't move things to another drive.")
+	} else {
 		return explain(err)
 	}
-	return explain(recycle(path))
 }
 
 // filesCommand is the second copy: it does one thing and ends.
@@ -232,6 +267,19 @@ func filesCommand(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		return json.NewEncoder(out).Encode(map[string]string{"path": p})
+	case op == "thumb":
+		if err := allowed(path); err != nil {
+			return err
+		}
+		b, err := thumbnail(path)
+		if err != nil {
+			return explain(err)
+		}
+		fmt.Fprintln(out, len(b))
+		_, err = out.Write(b)
+		return err
+	case op == "move" && len(args) == 4:
+		return moveFile(path, args[2], args[3])
 	case op == "delete":
 		return deleteFile(path)
 	}
@@ -241,6 +289,7 @@ func filesCommand(args []string, in io.Reader, out io.Writer) error {
 type fileRequest struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
+	To   string `json:"to"` // the folder to move to
 }
 
 func (s *Server) fileRoutes(mux *http.ServeMux) {
@@ -249,6 +298,8 @@ func (s *Server) fileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/files/put", s.pcFiles("put"))
 	mux.HandleFunc("POST /v1/files/folder", s.pcFiles("folder"))
 	mux.HandleFunc("POST /v1/files/delete", s.pcFiles("delete"))
+	mux.HandleFunc("POST /v1/files/move", s.pcFiles("move"))
+	mux.HandleFunc("GET /v1/files/thumb", s.pcFiles("thumb"))
 
 	// The other way round: the phone keeps a line open and answers over it.
 	mux.HandleFunc("GET /v1/files/phone", s.files.servePhone)
@@ -259,14 +310,18 @@ func (s *Server) fileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/phones/{id}/files/put", here(s.files.ask("put")))
 	mux.HandleFunc("POST /v1/phones/{id}/files/folder", here(s.files.ask("folder")))
 	mux.HandleFunc("POST /v1/phones/{id}/files/delete", here(s.files.ask("delete")))
+	mux.HandleFunc("POST /v1/phones/{id}/files/move", here(s.files.ask("move")))
+	mux.HandleFunc("POST /v1/phones/{id}/files/restore", here(s.files.ask("restore")))
+	mux.HandleFunc("POST /v1/phones/{id}/files/empty", here(s.files.ask("empty")))
+	mux.HandleFunc("GET /v1/phones/{id}/files/thumb", here(s.files.ask("thumb")))
 }
 
 // fileArgs reads the path and name, which are in the address because an upload
 // needs the body for the file.
 func fileArgs(r *http.Request) (q fileRequest, size int64, ok bool) {
 	v := r.URL.Query()
-	q = fileRequest{Path: v.Get("path"), Name: v.Get("name")}
-	return q, r.ContentLength, len(q.Path) < 8000 && len(q.Name) < 500 && !strings.ContainsRune(q.Path+q.Name, 0)
+	q = fileRequest{Path: v.Get("path"), Name: v.Get("name"), To: v.Get("to")}
+	return q, r.ContentLength, len(q.Path) < 8000 && len(q.To) < 8000 && len(q.Name) < 500 && !strings.ContainsRune(q.Path+q.Name+q.To, 0)
 }
 
 func (s *Server) pcFiles(op string) http.HandlerFunc {
@@ -284,6 +339,9 @@ func (s *Server) pcFiles(op string) http.HandlerFunc {
 		args := []string{op, q.Path}
 		if op == "put" || op == "folder" {
 			args = append(args, q.Name)
+		}
+		if op == "move" {
+			args = append(args, q.Name, q.To)
 		}
 		if op == "put" {
 			args = append(args, strconv.FormatInt(size, 10))
@@ -324,7 +382,7 @@ func (s *Server) pcFiles(op string) http.HandlerFunc {
 			}
 			http.Error(w, why, http.StatusConflict)
 		}
-		if op == "get" {
+		if op == "get" || op == "thumb" {
 			b := bufio.NewReaderSize(out, 256<<10)
 			line, err := b.ReadString('\n')
 			if err != nil {

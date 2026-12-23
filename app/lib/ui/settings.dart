@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../motion.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'lock.dart';
 import 'pair.dart';
 import 'settings_kit.dart';
 import 'share_app.dart';
@@ -56,6 +57,7 @@ class SettingsView extends StatelessWidget {
         if (Platform.isAndroid)
           SettingsGroup(title: 'This phone', children: [
             SettingsRow(icon: Icons.screen_share_outlined, title: 'Share this phone', note: store.share.note, page: () => SharePhoneView(store)),
+            LockRow(store),
           ]),
       ];
 }

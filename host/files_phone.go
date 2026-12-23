@@ -110,7 +110,7 @@ func (f *fileRelay) ask(op string) http.HandlerFunc {
 			delete(f.asks, id)
 			f.mu.Unlock()
 		}()
-		m, _ := json.Marshal(map[string]any{"t": op, "id": id, "path": q.Path, "name": q.Name, "size": max(size, 0)})
+		m, _ := json.Marshal(map[string]any{"t": op, "id": id, "path": q.Path, "name": q.Name, "to": q.To, "size": max(size, 0)})
 		if pass(r.Context(), line.c, websocket.MessageText, m) != nil {
 			http.Error(w, "The phone isn't connected.", http.StatusConflict)
 			return
@@ -128,7 +128,7 @@ func (f *fileRelay) ask(op string) http.HandlerFunc {
 			if err != nil || status < 200 || status > 599 {
 				status = http.StatusBadGateway
 			}
-			if op != "get" || status != http.StatusOK {
+			if (op != "get" && op != "thumb") || status != http.StatusOK {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(status)
 				io.Copy(w, io.LimitReader(got.r.Body, 8<<20))
