@@ -35,7 +35,7 @@ void main() {
 
   test('takes only a complete update description', () {
     final good = {'version': '1.2.0', 'sha256': 'ab' * 32, 'size': 5};
-    expect(Release.parse(good)!.url.toString(), 'https://raw.githubusercontent.com/$updateRepo/updates/Halo.apk');
+    expect(Release.parse(good)!.url.toString(), 'https://raw.githubusercontent.com/$updateRepo/${Platform.isWindows ? 'updates-windows/Halo-Windows.zip' : 'updates/Halo.apk'}');
     for (final k in good.keys) {
       expect(Release.parse({...good}..remove(k)), isNull, reason: k);
     }

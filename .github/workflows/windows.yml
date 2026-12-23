@@ -22,6 +22,7 @@ jobs:
       - name: Test and build the helper
         working-directory: host
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true # stop at the first failure
           go vet ./...
           go test ./...
           go build -trimpath -ldflags "-s -w" -o halo-host.exe .
@@ -33,6 +34,7 @@ jobs:
       - name: Test and build the app
         working-directory: app
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true # a failed test must not be published
           flutter config --no-analytics
           flutter pub get
           flutter test

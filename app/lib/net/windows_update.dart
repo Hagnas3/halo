@@ -8,8 +8,9 @@ Future<Directory> unpackWindowsApp(File zip) async {
   final to = Directory('${zip.parent.path}\\halo-update');
   if (await to.exists()) await to.delete(recursive: true);
   await to.create();
-  // Windows 10 and later come with tar, which also reads zip files.
-  final r = await Process.run('${Platform.environment['SystemRoot']}\\System32\\tar.exe', ['-xf', zip.path, '-C', to.path]);
+  // Windows 10 and later come with tar, which also reads zip files. It gets
+  // plain names, because it can't open every letter a user name can hold.
+  final r = await Process.run('${Platform.environment['SystemRoot']}\\System32\\tar.exe', ['-xf', zip.uri.pathSegments.last, '-C', 'halo-update'], workingDirectory: zip.parent.path);
   for (final f in [windowsApp, 'halo-host.exe', 'flutter_windows.dll']) {
     if (r.exitCode != 0 || !await File('${to.path}\\$f').exists()) throw const FormatException('incomplete update');
   }

@@ -25,11 +25,8 @@ func main() { exe, _ := os.Executable(); os.WriteFile(filepath.Join(filepath.Dir
       await File('${build.path}\\$f').writeAsString('new');
     }
     final zip = '${root.path}\\Halo-Windows.zip';
-    final made = await Process.run('powershell', ['-NoProfile', '-Command', r'Compress-Archive -Path (Get-ChildItem -LiteralPath $env:SRC).FullName -DestinationPath $env:ZIP'], environment: {'SRC': build.path, 'ZIP': zip});
-    if (made.exitCode != 0) {
-      final r = await Process.run('${Platform.environment['SystemRoot']}\\System32\\tar.exe', ['-a', '-cf', zip, '-C', build.path, '.']);
-      expect(r.exitCode, 0, reason: '${r.stderr}');
-    }
+    final made = await Process.run('${Platform.environment['SystemRoot']}\\System32\\tar.exe', ['-a', '-cf', '../Halo-Windows.zip', '.'], workingDirectory: build.path);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
 
     final from = await unpackWindowsApp(File(zip));
     final ping = '${Platform.environment['SystemRoot']}\\System32\\ping.exe';
