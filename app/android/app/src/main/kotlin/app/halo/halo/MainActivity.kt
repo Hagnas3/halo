@@ -78,6 +78,7 @@ class MainActivity : FlutterActivity() {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "state" -> result.success(ShareService.state())
+                    "name" -> result.success(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL)
                     "start" -> {
                         target = Bundle().apply {
                             putStringArray("addrs", call.argument<List<String>>("addrs")!!.toTypedArray())

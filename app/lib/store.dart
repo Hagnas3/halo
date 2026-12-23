@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -29,6 +30,7 @@ class Store extends ChangeNotifier {
   static Future<Store> open() async {
     final dir = Platform.environment['HALO_APP_DATA'] ?? (await getApplicationSupportDirectory()).path;
     final s = Store(File('$dir/pairing.json'));
+    if (!HostModel.isHost) await s._introduce(File('$dir/device'));
     try {
       final j = jsonDecode(await s._file.readAsString());
       for (final x in j is List ? j : [j]) {
@@ -36,6 +38,25 @@ class Store extends ChangeNotifier {
       }
     } catch (_) {}
     return s;
+  }
+
+  /// Gives this phone a lasting random id, which only its paired PCs see.
+  Future<void> _introduce(File f) async {
+    var id = '';
+    try {
+      id = (await f.readAsString()).trim();
+    } catch (_) {}
+    if (!RegExp(r'^[0-9a-f]{16}$').hasMatch(id)) {
+      final r = Random.secure();
+      id = [for (var i = 0; i < 8; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+      try {
+        await f.parent.create(recursive: true);
+        await f.writeAsString(id, flush: true);
+      } catch (_) {}
+    }
+    var name = await ShareLink.phoneName() ?? 'Phone';
+    if (name.length > 30) name = name.substring(0, 30);
+    PcLink.me = {'x-halo-device': id, 'x-halo-name': Uri.encodeComponent(name)};
   }
 
   Pc _add(Pairing p) {

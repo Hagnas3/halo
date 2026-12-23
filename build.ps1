@@ -27,4 +27,4 @@ try {
     Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' "$out\Halo.apk"
   }
 } finally { Pop-Location }
-Write-Host "Done. Open '$pc\halo.exe' on this PC."
+Write-Host "Done. Open '$pc\HaloApp.exe' on this PC."

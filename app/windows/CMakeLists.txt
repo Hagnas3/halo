@@ -4,7 +4,9 @@ project(halo LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "halo")
+# It isn't "halo", because Discord takes any halo.exe for the game Halo: Combat
+# Evolved and opens its overlay.
+set(BINARY_NAME "HaloApp")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.

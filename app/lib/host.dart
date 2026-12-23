@@ -42,6 +42,8 @@ class HostModel extends ChangeNotifier {
       f?.link.close();
       return false;
     }
+    // While the helper restarts, keep showing what was there.
+    if (f == null && installing && link != null) return false;
     link?.close();
     link = f?.link;
     old = f?.old ?? false;

@@ -49,16 +49,16 @@ class _PhoneViewState extends State<PhoneView> {
         builder: (context, _) {
           final h = widget.host, ready = h.link != null && !h.old, on = ready && _phone.isNotEmpty;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: double.infinity, child: MorphText(on ? _phone : 'Phone', style: Type.state(context))),
+            SizedBox(width: double.infinity, child: MorphText(on ? _phone : 'Phone control', style: Type.state(context))),
             const SizedBox(height: 10),
             MorphText(
               !h.checked
                   ? 'Checking'
                   : !ready
-                      ? 'Finish setting up this PC in Settings first.'
+                      ? h.old ? 'Finish the update on the start screen first.' : 'Set up this PC in Settings first.'
                       : on
                           ? 'It is sharing its screen with this PC.'
-                          : 'On your phone, open Halo, choose Share this phone, then Start sharing. It appears here by itself.',
+                          : 'On your phone, open Halo, go to Settings, then Share this phone, and tap Start sharing. It appears here by itself.',
               style: Type.note(context).copyWith(fontSize: 15),
             ),
             const SizedBox(height: 24),
@@ -168,7 +168,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   child: s.live && s.control == false
                       ? Padding(
                           padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                          child: Text('You can only look for now. To control the phone, open Share this phone in Halo there and choose Control from the PC.', style: Type.note(context), textAlign: TextAlign.center),
+                          child: Text('You can only look for now. To control the phone, open Share this phone in Halo\'s settings there, and choose Control from the PC.', style: Type.note(context), textAlign: TextAlign.center),
                         )
                       : const SizedBox(width: double.infinity),
                 ),

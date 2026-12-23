@@ -11,7 +11,7 @@ String hostNote(HostModel h) => !h.checked
     : h.link == null
         ? 'Not set up yet. Open Settings'
         : h.old
-            ? 'Finish updating in Settings'
+            ? 'Finish the update first'
             : 'Ready for your phone';
 
 /// What the desktop app says about the PC it runs on.

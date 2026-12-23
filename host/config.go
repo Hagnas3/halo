@@ -46,6 +46,8 @@ type Config struct {
 	Key   string `json:"key"`
 	Esp   Esp    `json:"esp"`
 
+	Phones []Phone `json:"phones,omitempty"`
+
 	path string
 }
 

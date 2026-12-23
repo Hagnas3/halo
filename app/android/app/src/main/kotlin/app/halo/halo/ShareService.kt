@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
 import java.io.ByteArrayOutputStream
@@ -91,7 +92,7 @@ class ShareService : Service() {
         }
         socket = PcSocket(
             intent.getStringArrayExtra("addrs")!!.toList(), intent.getIntExtra("port", 0),
-            intent.getStringExtra("fingerprint")!!, intent.getStringExtra("token")!!, Build.MODEL, events,
+            intent.getStringExtra("fingerprint")!!, intent.getStringExtra("token")!!, (Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL).take(30), events,
         )
         handler.post {
             lostAt = now()

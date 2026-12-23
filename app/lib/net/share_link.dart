@@ -18,7 +18,7 @@ class ShareLink extends ChangeNotifier {
 
   SharePhase phase = SharePhase.off;
   bool watched = false, control = false, _gone = false;
-  String? error, pcName;
+  String? error;
 
   String get note => switch (phase) {
         SharePhase.off => 'See and control it from your PC',
@@ -44,7 +44,6 @@ class ShareLink extends ChangeNotifier {
   /// Android asks the user for permission every time.
   Future<void> start(PcLink link) async {
     error = null;
-    pcName = link.pc.name;
     notifyListeners();
     try {
       final addrs = await link.addresses();
@@ -53,6 +52,15 @@ class ShareLink extends ChangeNotifier {
       if (_gone) return;
       error = e is HostError ? e.message : 'Sharing didn\'t start. Try again.';
       notifyListeners();
+    }
+  }
+
+  /// The name the user gave this phone. Null when not on Android.
+  static Future<String?> phoneName() async {
+    try {
+      return await _android.invokeMethod<String>('name');
+    } catch (_) {
+      return null;
     }
   }
 

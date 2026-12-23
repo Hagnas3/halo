@@ -7,6 +7,7 @@ import 'theme.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = await Store.open();
+  if (args.contains('--update-failed')) store.updater.undone = 'The last update didn\'t finish, so Halo went back to this version. Close other Halo windows and try again.';
   // Right after an update, the helper in the background is still the old one.
   store.host?.load().then((ok) => !ok && args.contains('--updated') && store.host!.old ? store.host!.install() : null);
   runApp(HaloApp(store));

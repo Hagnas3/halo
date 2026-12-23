@@ -6,6 +6,7 @@ import 'sections.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui/settings.dart';
+import 'ui/update_card.dart';
 
 /// The start screen: one card for each section.
 class Shell extends StatefulWidget {
@@ -23,8 +24,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    if (Updater.supported) widget.store.updater.check(quiet: true);
-    _life = AppLifecycleListener(onShow: () => widget.store.setActive(true), onHide: () => widget.store.setActive(false));
+    if (Updater.supported) widget.store.updater.watch();
+    _life = AppLifecycleListener(onShow: () {
+      widget.store.setActive(true);
+      if (Updater.supported) widget.store.updater.look();
+    }, onHide: () => widget.store.setActive(false));
   }
 
   @override
@@ -40,13 +44,14 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     return PageBody(
       action: ListenableBuilder(
         listenable: Listenable.merge([widget.store.updater, host]),
-        builder: (context, _) => _Gear(widget.store, news: widget.store.updater.release != null || (host?.old ?? false)),
+        builder: (context, _) => _Gear(widget.store, news: updateWaits(widget.store)),
       ),
       child: ListenableBuilder(
         listenable: Listenable.merge([widget.store, host]),
         builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           MorphText('Halo', style: Type.state(context)),
           const SizedBox(height: 28),
+          UpdateCard(widget.store),
           for (final (i, s) in sections.indexed)
             _Rise(
               _enter,

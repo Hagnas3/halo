@@ -77,6 +77,8 @@ type Server struct {
 	viewers atomic.Int32
 	started time.Time
 	phone   phoneRelay
+
+	phonesSaved time.Time // guarded by mu
 }
 
 func newServer(cfg *Config, s Screen) *Server {
@@ -95,6 +97,7 @@ func (s *Server) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/phone", s.phone.servePhone)
 	mux.HandleFunc("GET /v1/phone/view", s.phone.serveViewer)
+	mux.HandleFunc("GET /v1/phones", s.phones)
 	mux.HandleFunc("GET /v1/esp/ports", s.espPorts)
 	mux.HandleFunc("POST /v1/esp/setup", s.espSetup)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +106,7 @@ func (s *Server) handler() http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		s.meet(r)
 		mux.ServeHTTP(w, r)
 	})
 }

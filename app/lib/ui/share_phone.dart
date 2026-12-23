@@ -54,7 +54,7 @@ class _SharePhoneViewState extends State<SharePhoneView> with WidgetsBindingObse
         off
             ? 'Your PC sees everything on this screen until you stop, messages and passwords too. Android asks you each time.'
             : s.phase == SharePhase.on
-                ? 'Open Halo on your PC and choose Phone. You can use other apps meanwhile.'
+                ? 'Open Halo on your PC and choose Phone control. You can use other apps meanwhile.'
                 : 'Looking for your PC.',
         style: Type.note(context).copyWith(fontSize: 15),
       ),

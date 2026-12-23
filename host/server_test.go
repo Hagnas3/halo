@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +148,35 @@ func TestPhoneRelay(t *testing.T) {
 	}
 }
 
+func TestPhonesAreRemembered(t *testing.T) {
+	f, cfg, _ := start(t)
+	h := newServer(cfg, f).handler()
+	hello := func(id, name, token string) {
+		r := httptest.NewRequest("GET", "/v1/status", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("X-Halo-Device", id)
+		r.Header.Set("X-Halo-Name", name)
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	hello("0123456789abcdef", "Anna%27s%20t%C4%81lrunis", cfg.Token)
+	hello("0123456789abcdef", "Pixel%209", cfg.Token)
+	hello("fedcba9876543210", "Stranger", "wrong")
+	hello("not an id", "Odd", cfg.Token)
+	if len(cfg.Phones) != 1 || cfg.Phones[0].Name != "Pixel 9" {
+		t.Fatal(cfg.Phones)
+	}
+	saved, err := loadConfig(filepath.Dir(cfg.path))
+	if err != nil || len(saved.Phones) != 1 || saved.Phones[0].Name != "Pixel 9" || saved.Token != cfg.Token {
+		t.Fatal(saved, err)
+	}
+	for i := range 30 {
+		hello(fmt.Sprintf("%016x", i), "More", cfg.Token)
+	}
+	if len(cfg.Phones) != maxPhones {
+		t.Fatal(len(cfg.Phones))
+	}
+}
+
 func TestOnlyThisPcCanViewThePhone(t *testing.T) {
 	var relay phoneRelay
 	r := httptest.NewRequest("GET", "/v1/phone/view", nil)
@@ -159,7 +190,7 @@ func TestOnlyThisPcCanViewThePhone(t *testing.T) {
 
 func TestEveryRouteNeedsTheToken(t *testing.T) {
 	_, _, ts := start(t)
-	for _, p := range []string{"/v1/status", "/v1/ws", "/v1/esp/ports", "/v1/phone", "/v1/phone/view"} {
+	for _, p := range []string{"/v1/status", "/v1/ws", "/v1/esp/ports", "/v1/phone", "/v1/phone/view", "/v1/phones"} {
 		for _, h := range []string{"", "Bearer ", "Bearer wrong"} {
 			r, _ := http.NewRequest("GET", ts.URL+p, nil)
 			r.Header.Set("Authorization", h)

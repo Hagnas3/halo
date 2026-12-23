@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -27,9 +29,7 @@ class HostSettings extends StatelessWidget {
                 ? const SizedBox(key: ValueKey('wait'), width: double.infinity, height: 120)
                 : host.link == null
                     ? _setUp(context, 'Set up this PC', 'Halo runs quietly in the background, so your phone can reach this PC even at the sign-in screen. Windows asks for permission once.', host.installing ? 'Setting up' : 'Set up')
-                    : host.old
-                        ? _setUp(context, 'Finish updating', 'The part of Halo that runs in the background is still the old version. Your pairing stays, and a connected phone drops for a moment.', host.installing ? 'Updating' : 'Update')
-                        : _ready(context),
+                    : _ready(context),
           ),
         ),
       );
@@ -44,9 +44,12 @@ class HostSettings extends StatelessWidget {
       ]);
 
   Widget _ready(BuildContext context) => Column(key: const ValueKey('ready'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('This PC', style: Type.title(context)),
+        Text('Paired phones', style: Type.title(context)),
         const SizedBox(height: 14),
+        PairedPhones(host.link!, key: ObjectKey(host.link)),
         OpenCard(icon: Icons.qr_code_2, title: 'Pair a phone', note: 'Show the code to scan', page: () => PairingCode(host)),
+        const SizedBox(height: 36),
+        Text('This PC', style: Type.title(context)),
         const SizedBox(height: 14),
         OpenCard(
           icon: Icons.power_settings_new,
@@ -61,6 +64,82 @@ class HostSettings extends StatelessWidget {
         ),
       ]);
 }
+
+/// Who this PC is paired with, kept up to date while the page is open.
+class PairedPhones extends StatefulWidget {
+  const PairedPhones(this.link, {super.key});
+  final PcLink link;
+
+  @override
+  State<PairedPhones> createState() => _PairedPhonesState();
+}
+
+class _PairedPhonesState extends State<PairedPhones> {
+  List<Map<String, dynamic>>? _phones;
+  Timer? _again;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final l = await widget.link.phones();
+      l.sort((a, b) => (a['ago'] as int).compareTo(b['ago'] as int));
+      if (mounted) setState(() => _phones = l);
+    } catch (_) {} // the helper may be restarting
+    if (mounted) _again = Timer(const Duration(seconds: 4), _load);
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), phones = _phones;
+    return AnimatedSize(
+      duration: kQuick,
+      curve: kEase,
+      alignment: Alignment.topLeft,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(width: double.infinity),
+        if (phones != null && phones.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Text('None seen yet. A phone you paired earlier shows up once it has the newest Halo.', style: Type.note(context)),
+          ),
+        for (final p in phones ?? const <Map<String, dynamic>>[])
+          Padding(
+            key: ValueKey(p['id']),
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Row(children: [
+              Icon(Icons.smartphone, size: 26, color: t.ink),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p['name'] as String, style: Type.body(context).copyWith(fontSize: 18, fontWeight: FontWeight.w500)),
+                  MorphText(seenNote(p['ago'] as int), style: Type.note(context)),
+                ]),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+String seenNote(int seconds) => switch (seconds) {
+      < 20 => 'Connected now',
+      < 3600 => 'Last connected ${seconds ~/ 60 < 2 ? 'a minute' : '${seconds ~/ 60} minutes'} ago',
+      < 86400 => 'Last connected ${seconds ~/ 3600 < 2 ? 'an hour' : '${seconds ~/ 3600} hours'} ago',
+      < 172800 => 'Last connected yesterday',
+      _ => 'Last connected ${seconds ~/ 86400} days ago',
+    };
 
 class PairingCode extends StatefulWidget {
   const PairingCode(this.host, {super.key});

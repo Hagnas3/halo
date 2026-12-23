@@ -38,3 +38,10 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# halo.exe only starts HaloApp.exe. Shortcuts and updates from versions up to
+# 1.3.0 still look for that name.
+add_executable(halo_launcher WIN32 "launcher.cpp" "launcher.rc")
+apply_standard_settings(halo_launcher)
+set_target_properties(halo_launcher PROPERTIES OUTPUT_NAME "halo")
+add_dependencies(${BINARY_NAME} halo_launcher)

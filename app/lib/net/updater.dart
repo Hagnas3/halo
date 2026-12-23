@@ -54,7 +54,25 @@ class Updater extends ChangeNotifier {
   Release? release;
   double progress = 0;
   String? problem;
+
+  /// Set at start when the last update had to be undone.
+  String? undone;
   bool _gone = false;
+  Timer? _watch;
+  DateTime _checked = DateTime(0);
+
+  /// Looks for a new version now, and again while Halo stays open.
+  void watch() {
+    look();
+    _watch ??= Timer.periodic(const Duration(hours: 1), (_) => look());
+  }
+
+  /// A quiet check, at most every ten minutes.
+  void look() {
+    if (DateTime.now().difference(_checked) > const Duration(minutes: 10)) check(quiet: true);
+  }
+
+  bool get working => state == UpdateState.checking || state == UpdateState.downloading || state == UpdateState.installing;
 
   void _set(UpdateState s, [String? why]) {
     if (_gone) return;
@@ -71,7 +89,8 @@ class Updater extends ChangeNotifier {
 
   /// [quiet] checks say nothing when they fail, for the check at start.
   Future<void> check({bool quiet = false}) async {
-    if (state == UpdateState.checking || state == UpdateState.downloading) return;
+    if (working) return;
+    _checked = DateTime.now();
     if (!quiet) _set(UpdateState.checking);
     final c = HttpClient();
     try {
@@ -79,9 +98,10 @@ class Updater extends ChangeNotifier {
       final body = await utf8.decodeStream(res).timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) throw HttpException('${res.statusCode}');
       final r = Release.parse(jsonDecode(body));
+      if (working && state != UpdateState.checking) return; // an install began meanwhile
       if (r != null && isNewer(r.version, appVersion)) {
         release = r;
-        _set(UpdateState.available);
+        _set(UpdateState.available, undone);
       } else {
         _set(UpdateState.current);
       }
@@ -94,12 +114,13 @@ class Updater extends ChangeNotifier {
 
   Future<void> install() async {
     final r = release;
-    if (r == null || state == UpdateState.downloading) return;
+    if (r == null || working) return;
     if (Platform.isAndroid && await _channel.invokeMethod('allowed') != true) {
       await _channel.invokeMethod('allow');
       return _set(UpdateState.available, 'Allow Halo to install updates, then come back and tap Update.');
     }
     progress = 0;
+    undone = null;
     _set(UpdateState.downloading);
     final c = HttpClient();
     try {
@@ -150,6 +171,7 @@ class Updater extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    _watch?.cancel();
     super.dispose();
   }
 }

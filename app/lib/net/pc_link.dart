@@ -24,7 +24,11 @@ class PcLink {
     ..connectionTimeout = const Duration(seconds: 3)
     ..badCertificateCallback = (cert, _, _) => sha256.convert(cert.der).toString() == pc.fingerprint;
 
-  Map<String, String> get _auth => {'authorization': 'Bearer ${pc.token}'};
+  /// How this phone introduces itself, so the PC can list who is paired. Empty
+  /// on the PC itself.
+  static Map<String, String> me = {};
+
+  Map<String, String> get _auth => {'authorization': 'Bearer ${pc.token}', ...me};
 
   Future<dynamic> _call(String addr, String method, String path, [Object? body, Duration limit = const Duration(seconds: 5)]) async {
     final r = await client.openUrl(method, Uri(scheme: 'https', host: addr, port: pc.port, path: path)).timeout(limit);
@@ -99,6 +103,8 @@ class PcLink {
     return _good ?? (throw HostError('Your PC isn\'t reachable from here.'));
   }
 
+  /// The phones that have used this PC's pairing.
+  Future<List<Map<String, dynamic>>> phones() async => ((await _call(await _address(), 'GET', '/v1/phones')) as List).cast();
   Future<void> power(String action) async => _call(await _address(), 'POST', '/v1/power', {'action': action});
   Future<String> pairingCode() async => (await _call(await _address(), 'GET', '/v1/pairing'))['code'];
   Future<List<Map<String, dynamic>>> espPorts() async => ((await _call(await _address(), 'GET', '/v1/esp/ports')) as List).cast();
