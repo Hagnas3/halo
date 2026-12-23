@@ -76,6 +76,8 @@ type Server struct {
 	viewers atomic.Int32
 	started time.Time
 	phone   phoneRelay
+	usb     sync.Mutex // held while something talks to the microcontroller
+	job     flashJob
 
 	// Guarded by mu.
 	phonesSaved time.Time
@@ -109,7 +111,12 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /v1/phones/{id}", here(s.renamePhone))
 	mux.HandleFunc("DELETE /v1/phones/{id}", here(s.removePhone))
 	mux.HandleFunc("GET /v1/esp/ports", here(s.espPorts))
+	mux.HandleFunc("GET /v1/esp/saved", here(s.espSaved))
+	mux.HandleFunc("POST /v1/esp/look", here(s.espLook))
+	mux.HandleFunc("GET /v1/esp/install", here(s.espInstalling))
+	mux.HandleFunc("POST /v1/esp/install", here(s.espInstall))
 	mux.HandleFunc("POST /v1/esp/setup", here(s.espSetup))
+	mux.HandleFunc("GET /v1/wake", here(s.wakeCheck))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, done, ok := s.admit(r)
 		if !ok {

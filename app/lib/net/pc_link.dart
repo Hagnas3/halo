@@ -126,8 +126,18 @@ class PcLink {
   Future<List<Map<String, dynamic>>> phones() async => ((await _call(await _address(), 'GET', '/v1/phones')) as List).cast();
   Future<void> power(String action) async => _call(await _address(), 'POST', '/v1/power', {'action': action});
   Future<String> pairingCode() async => (await _call(await _address(), 'GET', '/v1/pairing'))['code'];
+
+  // Turning this PC on: the microcontroller on USB, and what Windows is set to.
+  Future<Map<String, dynamic>> espSaved() async => await _call(await _address(), 'GET', '/v1/esp/saved');
   Future<List<Map<String, dynamic>>> espPorts() async => ((await _call(await _address(), 'GET', '/v1/esp/ports')) as List).cast();
-  Future<void> espSetup(Map<String, dynamic> settings) async => _call(await _address(), 'POST', '/v1/esp/setup', settings, const Duration(seconds: 50));
+  Future<Map<String, dynamic>> espLook(String port) async => await _call(await _address(), 'POST', '/v1/esp/look', {'port': port}, const Duration(seconds: 70));
+  Future<void> espInstall(String port) async => _call(await _address(), 'POST', '/v1/esp/install', {'port': port});
+  Future<Map<String, dynamic>> espInstalling() async => await _call(await _address(), 'GET', '/v1/esp/install');
+
+  /// Without [pass] the saved password stays.
+  Future<void> espSetup({required String port, required String ssid, String? pass}) async =>
+      _call(await _address(), 'POST', '/v1/esp/setup', {'port': port, 'ssid': ssid, 'pass': ?pass}, const Duration(seconds: 50));
+  Future<List<Map<String, dynamic>>> wakeCheck() async => ((await _call(await _address(), 'GET', '/v1/wake')) as List).cast();
 
   /// The address that answers now, first in a list of all known ones.
   Future<List<String>> addresses() async {

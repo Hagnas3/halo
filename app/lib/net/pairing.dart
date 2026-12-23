@@ -44,10 +44,9 @@ class Pairing {
 }
 
 class PowerSwitch {
-  PowerSwitch({required this.id, required this.key, required this.broker, required this.button});
+  PowerSwitch({required this.id, required this.key, required this.broker});
   final String id, key, broker;
-  final bool button;
 
-  static PowerSwitch? fromJson(dynamic e) => e is Map ? PowerSwitch(id: e['i'], key: e['k'], broker: e['b'], button: e['w'] == 'button') : null;
-  Map<String, String> toJson() => {'i': id, 'k': key, 'b': broker, 'w': button ? 'button' : 'wol'};
+  static PowerSwitch? fromJson(dynamic e) => e is Map ? PowerSwitch(id: e['i'], key: e['k'], broker: e['b']) : null;
+  Map<String, String> toJson() => {'i': id, 'k': key, 'b': broker, 'w': 'wol'};
 }

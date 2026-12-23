@@ -6,7 +6,7 @@ import 'package:halo/net/switch_link.dart';
 
 void main() {
   final hex = 'ab' * 32;
-  Map<String, dynamic> code() => {'v': 1, 'id': 'x', 'n': 'PC', 'a': ['10.0.0.2'], 'p': 47800, 'f': hex, 't': hex, 'm': ['a1:b2:c3:d4:e5:f6'], 'e': {'i': 'e1', 'k': 'k', 'b': 'h:8883', 'w': 'button'}};
+  Map<String, dynamic> code() => {'v': 1, 'id': 'x', 'n': 'PC', 'a': ['10.0.0.2'], 'p': 47800, 'f': hex, 't': hex, 'm': ['a1:b2:c3:d4:e5:f6'], 'e': {'i': 'e1', 'k': 'k', 'b': 'h:8883', 'w': 'wol'}};
   String wrap(Object j) => 'halo:${base64Url.encode(utf8.encode(jsonEncode(j))).replaceAll('=', '')}';
 
   test('signs commands exactly like the firmware checks them', () {
@@ -27,7 +27,7 @@ void main() {
   test('reads a pairing code, even with line breaks in it', () {
     final c = wrap(code());
     final p = Pairing.parse('  ${c.substring(0, 40)}\n${c.substring(40)} ')!;
-    expect(p.power!.button, true);
+    expect(p.power!.id, 'e1');
     expect(Pairing.fromJson(jsonDecode(jsonEncode(p)))!.toJson(), p.toJson());
   });
 

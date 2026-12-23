@@ -56,9 +56,7 @@ class PcView extends StatelessWidget {
                     Expanded(child: ConfirmButton('Shut down', onTap: () => pc.command('shutdown'))),
                   ]),
                 ])
-              : s == PcState.off && (sw?.sw.button ?? false)
-                  ? ConfirmButton('Hold power button', key: const ValueKey('off'), onTap: pc.forceOff)
-                  : const SizedBox(key: ValueKey('none'), width: double.infinity),
+              : const SizedBox(key: ValueKey('none'), width: double.infinity),
         ),
       ),
       if (sw != null) ...[

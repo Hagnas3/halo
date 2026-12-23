@@ -1,7 +1,7 @@
 // The part of Halo that decides whether a command is genuine. It has no
 // Arduino code in it, so it can be tested on a computer.
 //
-//   command  cmd|<on|off|ping>|<unix seconds>|<nonce>|<hmac>
+//   command  cmd|<on|ping>|<unix seconds>|<nonce>|<hmac>
 //   state    state|<online|done|already|fail>|<unix seconds>|<nonce or ->|<hmac>
 //
 // The HMAC-SHA256 (hex) covers everything before its own separator.

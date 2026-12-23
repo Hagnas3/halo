@@ -255,14 +255,6 @@ class Pc extends ChangeNotifier {
     refresh();
   }
 
-  Future<void> forceOff() async {
-    message = 'Holding the power button for six seconds.';
-    notifyListeners();
-    final r = await power!.send('off');
-    message = r == 'done' ? 'The power button was held. The PC should be off.' : 'The power switch didn\'t answer.';
-    notifyListeners();
-  }
-
   Future<void> command(String action) async {
     const said = {'lock': 'Locking', 'sleep': 'Going to sleep', 'restart': 'Restarting', 'shutdown': 'Shutting down'};
     try {

@@ -11,7 +11,7 @@ import 'pairing.dart';
 
 String signLine(String key, String body) => '$body|${Hmac(sha256, utf8.encode(key)).convert(utf8.encode(body))}';
 
-/// A state line from the ESP32, or null if it wasn't signed with our key.
+/// A state line from the microcontroller, or null if it wasn't signed with our key.
 ({String what, int time, String nonce})? readState(String key, String line) {
   final cut = line.lastIndexOf('|');
   if (cut < 0 || signLine(key, line.substring(0, cut)) != line) return null;
@@ -20,7 +20,7 @@ String signLine(String key, String body) => '$body|${Hmac(sha256, utf8.encode(ke
   return (what: p[1], time: int.tryParse(p[2]) ?? 0, nonce: p[3]);
 }
 
-/// Reaches the ESP32 through an MQTT broker, so it works away from home.
+/// Reaches the microcontroller through an MQTT broker, so it works away from home.
 class SwitchLink extends ChangeNotifier {
   SwitchLink(this.sw);
   final PowerSwitch sw;

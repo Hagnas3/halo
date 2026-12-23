@@ -195,7 +195,7 @@ class HaloButton extends StatelessWidget {
 }
 
 class Field extends StatelessWidget {
-  const Field(this.label, {super.key, required this.controller, this.obscure = false, this.lines = 1, this.number = false, this.hint, this.autofocus = false, this.max, this.onDone});
+  const Field(this.label, {super.key, required this.controller, this.obscure = false, this.lines = 1, this.number = false, this.hint, this.autofocus = false, this.max, this.onDone, this.onChanged});
   final String label;
   final String? hint;
   final TextEditingController controller;
@@ -203,6 +203,7 @@ class Field extends StatelessWidget {
   final int lines;
   final int? max;
   final VoidCallback? onDone;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +214,7 @@ class Field extends StatelessWidget {
       const SizedBox(height: 6),
       TextField(
         controller: controller,
+        onChanged: onChanged,
         obscureText: obscure,
         autofocus: autofocus,
         inputFormatters: [if (max != null) LengthLimitingTextInputFormatter(max)],

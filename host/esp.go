@@ -4,36 +4,27 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"go.bug.st/serial"
-	"go.bug.st/serial/enumerator"
 )
 
 type espRequest struct {
-	Port   string `json:"port"`
-	SSID   string `json:"ssid"`
-	Pass   string `json:"pass"`
-	Method string `json:"method"`
-	Pin    int    `json:"pin"`
-	Broker string `json:"broker"`
+	Port   string  `json:"port"`
+	SSID   string  `json:"ssid"`
+	Pass   *string `json:"pass"` // nil keeps the saved one
+	Broker string  `json:"broker"`
 }
 
-func (s *Server) espPorts(w http.ResponseWriter, r *http.Request) {
-	list, err := enumerator.GetDetailedPortsList()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	out := []map[string]string{}
-	for _, p := range list {
-		if p.IsUSB {
-			out = append(out, map[string]string{"port": p.Name, "name": p.Product})
-		}
-	}
-	reply(w, out)
+// espSaved is what the settings page shows. The password never leaves here.
+func (s *Server) espSaved(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.cfg.Esp
+	reply(w, map[string]any{"ready": e.Ready, "stale": e.Stale, "ssid": e.SSID, "hasPass": e.SSID != "" && e.Pass != ""})
 }
 
 func (s *Server) espSetup(w http.ResponseWriter, r *http.Request) {
@@ -42,31 +33,47 @@ func (s *Server) espSetup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if q.Port == "" || q.SSID == "" || (q.Method != "wol" && q.Method != "button") {
-		http.Error(w, "Pick a port, a Wi-Fi network and a power-on method.", http.StatusBadRequest)
+	if q.Port == "" || q.SSID == "" {
+		http.Error(w, "Choose the microcontroller and enter the Wi-Fi name.", http.StatusBadRequest)
 		return
 	}
+	if !s.usb.TryLock() {
+		http.Error(w, "Halo is still busy with the microcontroller.", http.StatusConflict)
+		return
+	}
+	defer s.usb.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := s.cfg.Esp
+	next, id, port, token := s.cfg.Esp, s.cfg.ID, s.cfg.Port, s.cfg.Token
+	s.mu.Unlock()
+	if q.Pass != nil {
+		next.Pass = *q.Pass
+	} else if q.SSID != next.SSID {
+		http.Error(w, "Enter the password of this Wi-Fi.", http.StatusBadRequest)
+		return
+	}
 	if next.Stale {
 		next.ID, next.Key, next.Stale = randomHex(8), randomHex(32), false
 	}
-	next.Method = q.Method
+	next.Method, next.SSID = "wol", q.SSID
 	if q.Broker != "" {
 		next.Broker = q.Broker
 	}
 	_, macs := network()
 	line, _ := json.Marshal(map[string]any{
-		"halo": 1, "ssid": q.SSID, "pass": q.Pass, "id": next.ID, "key": next.Key,
-		"broker": next.Broker, "method": q.Method, "pin": q.Pin, "macs": strings.Join(macs, ","),
-		"pc": s.cfg.ID, "pcport": s.cfg.Port, // lets it check whether this PC is already on
+		"halo": 1, "ssid": next.SSID, "pass": next.Pass, "id": next.ID, "key": next.Key,
+		"broker": next.Broker, "macs": strings.Join(macs, ","),
+		"pc": id, "pcport": port, // lets it check whether this PC is already on
+		"method": "wol", "pin": -1, // version 1 of the program expects these
 	})
 	if err := provision(q.Port, line); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	next.Ready = true
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A phone removed in the meantime still has the key that was just sent.
+	next.Stale = s.cfg.Token != token
 	s.cfg.Esp = next
 	if err := s.cfg.save(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -75,26 +82,33 @@ func (s *Server) espSetup(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"ok": true})
 }
 
-// provision sends one JSON line over USB and waits for the ESP32 to report
+func openBoard(port string) (serial.Port, error) {
+	p, err := openPort(port, &serial.Mode{BaudRate: 115200})
+	if err != nil {
+		return nil, errors.New("Halo can't open " + port + ". Close other programs that use the microcontroller, such as Arduino, and try again.")
+	}
+	p.SetReadTimeout(100 * time.Millisecond)
+	return p, nil
+}
+
+// provision sends one JSON line over USB and waits for the board to report
 // that it saved the settings and joined Wi-Fi.
 func provision(port string, line []byte) error {
-	p, err := serial.Open(port, &serial.Mode{BaudRate: 115200})
+	p, err := openBoard(port)
 	if err != nil {
-		return errors.New("Couldn't open " + port + ". Close any serial monitor and try again.")
+		return err
 	}
 	defer p.Close()
-	p.SetReadTimeout(500 * time.Millisecond)
-	time.Sleep(1500 * time.Millisecond) // opening the port resets most boards
+	time.Sleep(1500 * time.Millisecond) // opening the port restarts many boards
 	p.ResetInputBuffer()
 	if _, err := p.Write(append(line, '\n')); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(40 * time.Second)
-	return awaitReply(bufio.NewReader(readerUntil{p, deadline}))
+	return awaitReply(bufio.NewReader(readerUntil{p, time.Now().Add(40 * time.Second)}))
 }
 
 type readerUntil struct {
-	p        serial.Port
+	p        io.Reader
 	deadline time.Time
 }
 
@@ -107,18 +121,32 @@ func (r readerUntil) Read(b []byte) (int, error) {
 	return 0, errors.New("timeout")
 }
 
+// readReply returns the rest of the first line that starts with a prefix.
+func readReply(p io.Reader, deadline time.Time, prefix string) (string, error) {
+	r := bufio.NewReader(readerUntil{p, deadline})
+	for {
+		l, err := r.ReadString('\n')
+		if err != nil {
+			return "", err
+		}
+		if _, rest, ok := strings.Cut(strings.TrimSpace(l), prefix); ok {
+			return rest, nil
+		}
+	}
+}
+
 func awaitReply(r *bufio.Reader) error {
 	for {
 		l, err := r.ReadString('\n')
 		if err != nil {
-			return errors.New("The ESP32 didn't answer. Check that the Halo firmware is on it.")
+			return errors.New("The microcontroller didn't answer. Check in step 2 that Halo's program is on it.")
 		}
 		l = strings.TrimSpace(l)
 		if l == "HALO OK" {
 			return nil
 		}
 		if m, ok := strings.CutPrefix(l, "HALO ERR "); ok {
-			return errors.New("The ESP32 said: " + m)
+			return errors.New("The microcontroller couldn't join the Wi-Fi: " + m + ".")
 		}
 	}
 }

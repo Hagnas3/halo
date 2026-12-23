@@ -7,6 +7,7 @@ import '../store.dart';
 import '../theme.dart';
 import 'pair.dart';
 import 'settings_kit.dart';
+import 'share_app.dart';
 import 'share_phone.dart';
 import 'this_pc.dart';
 import 'update_card.dart';
@@ -24,6 +25,9 @@ class SettingsView extends StatelessWidget {
           UpdateCard(store),
           SettingsGroup(children: [VersionRow(store)]),
           if (store.host case final h?) HostSettings(h) else ..._phone(context),
+          SettingsGroup(children: [
+            SettingsRow(icon: Icons.ios_share, title: 'Share Halo', note: 'Let others download the app', page: () => const ShareAppView()),
+          ]),
         ]),
       );
 

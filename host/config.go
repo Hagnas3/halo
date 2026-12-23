@@ -34,9 +34,11 @@ type Esp struct {
 	ID     string `json:"id"`
 	Key    string `json:"key"` // hex, 32 bytes
 	Broker string `json:"broker"`
-	Method string `json:"method"`          // "wol" or "button"
-	Ready  bool   `json:"ready"`           // true once an ESP32 has accepted the settings
+	Method string `json:"method"`          // always "wol"; older versions also had "button"
+	Ready  bool   `json:"ready"`           // true once a microcontroller has accepted the settings
 	Stale  bool   `json:"stale,omitempty"` // true when the next setup must use a new key
+	SSID   string `json:"ssid,omitempty"`  // kept to fill in the settings page
+	Pass   string `json:"pass,omitempty"`
 }
 
 type Config struct {
@@ -167,7 +169,7 @@ func network() (addrs, macs []string) {
 
 // pairing is what a phone needs to use the ESP32.
 func (e Esp) pairing() map[string]string {
-	return map[string]string{"i": e.ID, "k": e.Key, "b": e.Broker, "w": e.Method}
+	return map[string]string{"i": e.ID, "k": e.Key, "b": e.Broker, "w": "wol"}
 }
 
 // pairing returns the code the phone scans or pastes. It is a secret.

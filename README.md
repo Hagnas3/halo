@@ -1,17 +1,30 @@
 # Halo
 
-A personal app for phone and desktop. Its first section turns your PC on and controls it from your phone.
+Turns your Windows PC on and controls it from your Android phone, at home or away. It can also show and control the phone on the PC.
+
+## Get Halo
+
+| | |
+|---|---|
+| **[Halo for Android](https://github.com/Hagnas3/halo/raw/updates/Halo.apk)** | Open the downloaded `Halo.apk`. Android asks whether the browser may install apps: allow it, go back, and choose Install. |
+| **[Halo for Windows](https://github.com/Hagnas3/halo/raw/updates-windows/Halo-Windows.zip)** | Right-click the downloaded file, choose **Extract All**, and keep the folder somewhere it can stay. Open **HaloApp**. If Windows says it protected your PC, choose **More info**, then **Run anyway**. |
+
+Then, on the PC, open Settings with the gear, choose **Set up**, and scan the code under **Pair a phone** with Halo on the phone. Halo updates itself from here on.
+
+To turn the PC on from the phone you also need a small microcontroller, such as an ESP32. In the PC's Settings, **Set up PC remote turn on** checks the PC, puts Halo's program on the microcontroller and explains each step.
+
+# For developers
 
 - `app/` Flutter app (Android, iOS, Windows, macOS, Linux). Add a section in `app/lib/sections.dart`.
 - `host/` Go helper that runs on the Windows PC: screen, mouse, keyboard and power.
-- `firmware/` ESP32 power switch (Arduino).
+- `firmware/` The microcontroller's program (Arduino).
 
-## Set up
+## Build
 
 1. **Build.** On the PC, run `powershell -ExecutionPolicy Bypass -File build.ps1` (add `-Apk` for the phone app). Results go to `dist/`. Flutter must be 3.47 or newer (`flutter upgrade`).
 2. **PC.** Open `dist/Halo for Windows/HaloApp.exe`, open Settings with the gear, choose **Set up** and allow the Windows prompt.
-3. **ESP32.** Put the firmware on it once: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, and flash the `Halo-esp32*.bin` file for your chip at address `0x0`. To build it yourself, open `firmware/halo/halo.ino` in Arduino with the ESP32 core 4 (Espressif) and the libraries PubSubClient and ArduinoJson. **Arduino Nano ESP32:** don't use that page or a full image, because the board has its own bootloader. Upload `halo.ino` from Arduino with the board set to "Arduino Nano ESP32" instead (`arduino-cli upload --fqbn esp32:esp32:nano_nora`). Then choose **Turning on** in Halo's Settings on the PC.
-4. **Phone.** Install `dist/Halo.apk` and scan the code. Pair after the ESP32 step, because the code carries its key.
+3. **Microcontroller.** Halo's Settings on the PC put the program on it. The images are in `host/boards`; after changing `firmware/halo`, raise `kVersion` there and `firmwareVersion` in `host/boards.go`, and run `firmware/build.sh`.
+4. **Phone.** Install `dist/Halo.apk` and scan the code.
 
 The Android app is signed with the debug key of the computer that built it. To update over an earlier install, build with the same `~/.android/debug.keystore`.
 
@@ -24,12 +37,9 @@ The Android app is signed with the debug key of the computer that built it. To u
 
 ## Turning the PC on
 
-The ESP32 must keep power while the PC is off. Many motherboards keep some USB ports powered; otherwise use a phone charger.
+The microcontroller sends a network signal (Wake-on-LAN). It must keep power while the PC is off, best from a phone charger. The PC needs a network cable, Wake-on-LAN enabled in the BIOS and in the network adapter's settings, and Windows Fast Startup turned off. Halo reads the motherboard, the adapter and Fast Startup from Windows (`host/wake_windows.go`) and shows steps for Gigabyte, ASUS, MSI, ASRock, Biostar, Dell, HP and Lenovo, and general ones for the rest. It can't read BIOS settings.
 
-- **Network signal (Wake-on-LAN).** No wiring. The PC needs a network cable, Wake-on-LAN enabled in the BIOS and in the network adapter's settings, and Windows Fast Startup turned off.
-- **Power button wire.** Works with any PC. An optocoupler (such as a PC817 with a 330 Ω resistor on the ESP32 side) or a relay goes across the motherboard's two PWR_SW pins, next to the case button. Never connect an ESP32 pin straight to the motherboard.
-
-Before it acts, the ESP32 asks whether the PC is already awake, because pressing the button of a running PC puts it to sleep.
+Halo's program runs on ESP32, ESP32-S2, S3, C3, C5 and C6 boards with at least 4 MB of flash, and on the Arduino Nano ESP32, which keeps Arduino's own bootloader. It doesn't run on the ESP8266, ESP32-C2, ESP32-H2 or ESP32-P4, nor on boards from other makers such as the Raspberry Pi Pico.
 
 ## Away from home
 
@@ -46,7 +56,7 @@ Turning on works anywhere: phone and ESP32 meet at an MQTT broker (`broker.hivem
 
 ## Tests
 
-    cd host && go test ./...
+    cd host && go test ./...   # HALO_QEMU=<folder with xtensa/qemu> also tries an emulated board
     cd app && HALO_HOST_BIN=/path/to/halo-host flutter test
     cd firmware && g++ -std=c++17 test/protocol_test.cpp -lcrypto -o t && ./t
 

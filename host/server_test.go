@@ -181,7 +181,7 @@ func TestPhonesAreRemembered(t *testing.T) {
 func TestOnlyThisPcCanManagePhones(t *testing.T) {
 	f, cfg, _ := start(t)
 	h := newServer(cfg, f).handler()
-	for _, path := range []string{"/v1/pairing", "/v1/phones", "/v1/phone/view", "/v1/esp/ports"} {
+	for _, path := range []string{"/v1/pairing", "/v1/phones", "/v1/phone/view", "/v1/esp/ports", "/v1/esp/saved", "/v1/esp/install", "/v1/wake"} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Header.Set("Authorization", "Bearer "+cfg.Token)
 		r.RemoteAddr = "192.168.1.20:5000"

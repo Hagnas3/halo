@@ -17,11 +17,12 @@ class HostModel extends ChangeNotifier {
 
   PcLink? link;
   String? code, error;
+  bool espStale = false; // a removed phone still knows the microcontroller's key
   bool checked = false, old = false, installing = false, _gone = false;
 
   bool get espReady => code != null && Pairing.parse(code!)?.power != null;
 
-  static Future<({PcLink link, bool old, String code})?> _find() async {
+  static Future<({PcLink link, bool old, bool stale, String code})?> _find() async {
     PcLink? link;
     try {
       final dir = Platform.environment['HALO_DATA'] ?? '${Platform.environment['ProgramData']}\\Halo';
@@ -29,7 +30,10 @@ class HostModel extends ChangeNotifier {
       final pem = (j['cert'] as String).split('\n').where((l) => !l.startsWith('---')).join();
       link = PcLink(Pairing(id: j['id'], name: Platform.localHostname, addrs: ['127.0.0.1'], port: j['port'], fingerprint: sha256.convert(base64.decode(pem)).toString(), token: j['token'], macs: []));
       final status = await link.status();
-      if (status != null) return (link: link, old: isNewer(appVersion, '${status['version']}'), code: await link.pairingCode());
+      if (status != null) {
+        final old = isNewer(appVersion, '${status['version']}');
+        return (link: link, old: old, stale: !old && (await link.espSaved())['stale'] == true, code: await link.pairingCode());
+      }
     } catch (_) {}
     link?.close();
     return null;
@@ -47,6 +51,7 @@ class HostModel extends ChangeNotifier {
     link?.close();
     link = f?.link;
     old = f?.old ?? false;
+    espStale = f?.stale ?? false;
     code = f?.code;
     checked = true;
     notifyListeners();

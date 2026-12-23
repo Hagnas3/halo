@@ -6,12 +6,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../host.dart';
 import '../motion.dart';
-import '../net/pc_link.dart';
 import '../theme.dart';
+import 'remote_on.dart';
 import 'settings_kit.dart';
 
 /// The desktop app's part of Settings: the background helper, pairing a phone,
-/// and how this PC gets turned on.
+/// and turning this PC on from a phone.
 class HostSettings extends StatelessWidget {
   const HostSettings(this.host, {super.key});
   final HostModel host;
@@ -45,19 +45,18 @@ class HostSettings extends StatelessWidget {
 
   Widget _ready(BuildContext context) => Column(key: const ValueKey('ready'), children: [
         PairedPhones(host, key: ObjectKey(host.link)),
-        SettingsGroup(title: 'This PC', children: [
-          SettingsRow(
-            icon: Icons.power_settings_new,
-            title: 'Turning on',
-            note: host.espReady ? 'The ESP32 is set up' : 'Set up the ESP32',
-            page: () => Builder(
-              builder: (context) => EspSetup(host.link!, onDone: () {
-                host.load();
-                Navigator.of(context).pop();
-              }),
+        SettingsGroup(
+          title: 'Set up PC remote turn on',
+          footer: 'Lets your phone turn on a PC that is off, from anywhere.',
+          children: [
+            SettingsRow(
+              icon: Icons.power_settings_new,
+              title: host.link!.pc.name,
+              note: !host.espReady ? 'Not set up yet' : host.espStale ? 'Save it once more to shut out the phone you removed' : 'Set up',
+              page: () => RemoteOnView(host),
             ),
-          ),
-        ]),
+          ],
+        ),
       ]);
 }
 
@@ -108,7 +107,7 @@ class _PairedPhonesState extends State<PairedPhones> {
       name: p['name'] as String,
       label: label.isEmpty ? null : label,
       removeText: widget.host.espReady
-          ? 'It can\'t see or control this PC any more until you pair it again. It could still turn the PC on until you set up the ESP32 again under Turning on.'
+          ? 'It can\'t see or control this PC any more until you pair it again. It could still turn the PC on until you open Set up PC remote turn on and save it again.'
           : 'It can\'t see or control this PC any more until you pair it again.',
       onRename: (name) async {
         await widget.host.link!.renamePhone(id, name);
@@ -171,112 +170,5 @@ class _PairingCodeState extends State<PairingCode> {
           Clipboard.setData(ClipboardData(text: widget.host.code!));
           setState(() => _copied = true);
         }),
-      ]);
-}
-
-/// Sends Wi-Fi and power settings to the ESP32 over USB.
-class EspSetup extends StatefulWidget {
-  const EspSetup(this.link, {super.key, required this.onDone});
-  final PcLink link;
-  final VoidCallback onDone;
-
-  @override
-  State<EspSetup> createState() => _EspSetupState();
-}
-
-class _EspSetupState extends State<EspSetup> {
-  final _ssid = TextEditingController(), _pass = TextEditingController(), _pin = TextEditingController(text: '4');
-  List<Map<String, dynamic>> _ports = [];
-  String? _port, _error;
-  bool _button = false, _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scan();
-  }
-
-  @override
-  void dispose() {
-    _ssid.dispose();
-    _pass.dispose();
-    _pin.dispose();
-    super.dispose();
-  }
-
-  Future<void> _scan() async {
-    try {
-      final p = await widget.link.espPorts();
-      if (!mounted) return;
-      setState(() {
-        _ports = p;
-        _port = p.any((x) => x['port'] == _port) ? _port : p.firstOrNull?['port'];
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _send() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.link.espSetup({'port': _port, 'ssid': _ssid.text, 'pass': _pass.text, 'method': _button ? 'button' : 'wol', 'pin': int.tryParse(_pin.text) ?? -1});
-      if (mounted) widget.onDone();
-    } catch (e) {
-      if (mounted) setState(() => _error = e is HostError ? e.message : 'The ESP32 didn\'t answer. Unplug it, plug it back in, and try again.');
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Widget _choice(String text, bool on, VoidCallback tap) {
-    final t = Tone.of(context);
-    return Press(
-      onTap: tap,
-      child: AnimatedContainer(
-        duration: kQuick,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(16), border: Border.all(color: on ? t.lamp : t.line, width: on ? 2 : 1)),
-        child: Semantics(selected: on, child: Text(text, style: Type.label(context))),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        MorphText('Set up the ESP32', style: Type.title(context)),
-        const SizedBox(height: 8),
-        Text('Keep it plugged in by USB. It needs your 2.4 GHz Wi-Fi so your phone can reach it while the PC is off.', style: Type.note(context)),
-        const SizedBox(height: 24),
-        if (_ports.isEmpty)
-          HaloButton('No ESP32 found. Look again', icon: Icons.refresh, onTap: _scan)
-        else
-          Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final p in _ports) _choice([p['port'], if ('${p['name']}'.isNotEmpty) p['name']].join('  '), p['port'] == _port, () => setState(() => _port = p['port'])),
-          ]),
-        const SizedBox(height: 20),
-        Field('Wi-Fi name', controller: _ssid),
-        const SizedBox(height: 14),
-        Field('Wi-Fi password', controller: _pass, obscure: true),
-        const SizedBox(height: 20),
-        Text('How it turns the PC on', style: Type.note(context)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 10, runSpacing: 10, children: [
-          _choice('Network signal', !_button, () => setState(() => _button = false)),
-          _choice('Power button wire', _button, () => setState(() => _button = true)),
-        ]),
-        const SizedBox(height: 10),
-        MorphText(_button ? 'The ESP32 presses the power button through a relay or optocoupler.' : 'No wiring. The PC needs a network cable and Wake-on-LAN turned on.', style: Type.note(context)),
-        AnimatedSize(
-          duration: kQuick,
-          curve: kEase,
-          alignment: Alignment.topLeft,
-          child: _button ? Padding(padding: const EdgeInsets.only(top: 14), child: Field('ESP32 pin number (for D4, enter 4)', controller: _pin, number: true)) : const SizedBox(width: double.infinity),
-        ),
-        const SizedBox(height: 24),
-        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(_error!, style: Type.note(context).copyWith(color: Tone.of(context).alert))),
-        Row(children: [
-          HaloButton(_busy ? 'Connecting' : 'Save to ESP32', primary: true, busy: _busy, onTap: _port == null ? null : _send),
-        ]),
       ]);
 }

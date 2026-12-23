@@ -1,5 +1,4 @@
-// Halo power switch for ESP32. It turns the PC on with a Wake-on-LAN packet or
-// by pressing the power button through a relay or optocoupler.
+// Halo's program for ESP32 boards. It turns the PC on with a Wake-on-LAN packet.
 //
 // Settings arrive over USB from the Halo desktop app, so there is nothing to
 // edit in this file.
@@ -15,14 +14,17 @@
 
 #include "protocol.h"
 
+// Raise this when the program changes, together with firmwareVersion in
+// host/boards.go, and rebuild the images with firmware/build.sh.
+static const int kVersion = 2;
+
 static void sha256(const uint8_t *data, size_t len, uint8_t out[32]) {
   mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), data, len, out);
 }
 
 struct Settings {
-  String ssid, pass, id, key, host, method, macs, pc;
+  String ssid, pass, id, key, host, macs, pc;
   uint16_t port = 8883, pcPort = 47800;
-  int pin = -1;
   bool ready() const { return ssid.length() && id.length() && key.length(); }
 };
 
@@ -44,11 +46,9 @@ static void loadSettings() {
   cfg.key = prefs.getString("key");
   cfg.host = prefs.getString("host");
   cfg.port = prefs.getUShort("port", 8883);
-  cfg.method = prefs.getString("method", "wol");
   cfg.macs = prefs.getString("macs");
   cfg.pc = prefs.getString("pc");
   cfg.pcPort = prefs.getUShort("pcport", 47800);
-  cfg.pin = prefs.getInt("pin", -1);
   prefs.end();
 }
 
@@ -60,11 +60,9 @@ static void saveSettings() {
   prefs.putString("key", cfg.key);
   prefs.putString("host", cfg.host);
   prefs.putUShort("port", cfg.port);
-  prefs.putString("method", cfg.method);
   prefs.putString("macs", cfg.macs);
   prefs.putString("pc", cfg.pc);
   prefs.putUShort("pcport", cfg.pcPort);
-  prefs.putInt("pin", cfg.pin);
   prefs.end();
 }
 
@@ -72,10 +70,6 @@ static void applySettings() {
   gate.setKey(cfg.key.c_str());
   cmdTopic = "halo/" + cfg.id + "/cmd";
   stateTopic = "halo/" + cfg.id + "/state";
-  if (cfg.method == "button" && cfg.pin >= 0) {
-    digitalWrite(cfg.pin, LOW);  // set the level first, so the pin never pulses
-    pinMode(cfg.pin, OUTPUT);
-  }
   mqtt.setServer(cfg.host.c_str(), cfg.port);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
@@ -93,8 +87,8 @@ static IPAddress broadcastAddress() {
   return all;
 }
 
-// Asks the Halo helper on the PC whether it is running. Pressing the power
-// button of a PC that is already on would put it to sleep.
+// Asks the Halo helper on the PC whether it is running, so the phone can say
+// that the PC was already on.
 static bool pcAwake() {
   WiFiUDP udp;
   if (!cfg.pc.length() || !udp.begin(47801)) return false;
@@ -128,14 +122,6 @@ static bool sendWake() {
   return sent;
 }
 
-static bool pressButton(uint32_t ms) {
-  if (cfg.pin < 0) return false;
-  digitalWrite(cfg.pin, HIGH);
-  delay(ms);
-  digitalWrite(cfg.pin, LOW);
-  return true;
-}
-
 static void onMessage(char *, uint8_t *data, unsigned int len) {
   if (!clockReady()) return;
   halo::Command c = gate.open(std::string((char *)data, len), time(nullptr));
@@ -146,9 +132,7 @@ static void onMessage(char *, uint8_t *data, unsigned int len) {
   }
   bool ok = false;
   if (c.action == "ping") ok = true;
-  if (c.action == "on") ok = cfg.method == "button" ? pressButton(300) : sendWake();
-  // Holding the button for six seconds forces a frozen PC off.
-  if (c.action == "off") ok = cfg.method == "button" && pressButton(6000);
+  if (c.action == "on") ok = sendWake();
   publishState(ok ? "done" : "fail", c.nonce);
 }
 
@@ -176,6 +160,17 @@ static String whyNoWifi(const String &ssid) {
   return why;
 }
 
+static void introduce(Stream &usb) {
+  JsonDocument d;
+  d["version"] = kVersion;
+  d["id"] = cfg.id;
+  d["ssid"] = cfg.ssid;
+  d["wifi"] = WiFi.status() == WL_CONNECTED;
+  String out;
+  serializeJson(d, out);
+  usb.println("HALO ME " + out);
+}
+
 static void readUsb(Stream &usb, String &line) {
   while (usb.available()) {
     char ch = usb.read();
@@ -184,27 +179,26 @@ static void readUsb(Stream &usb, String &line) {
       continue;
     }
     JsonDocument d;
-    bool bad = deserializeJson(d, line) || d["halo"] != 1;
+    bool bad = (bool)deserializeJson(d, line);
     line = "";
     if (bad) continue;
+    if (d["halo"] == 2) {  // who are you? The key and password are never told
+      introduce(usb);
+      continue;
+    }
+    if (d["halo"] != 1) continue;
     Settings n;
     n.ssid = d["ssid"].as<String>();
     n.pass = d["pass"].as<String>();
     n.id = d["id"].as<String>();
     n.key = d["key"].as<String>();
-    n.method = d["method"].as<String>();
     n.macs = d["macs"].as<String>();
     n.pc = d["pc"].as<String>();
     n.pcPort = d["pcport"] | 47800;
-    n.pin = d["pin"] | -1;
     String broker = d["broker"].as<String>();
     int colon = broker.lastIndexOf(':');
     n.host = colon > 0 ? broker.substring(0, colon) : broker;
     n.port = colon > 0 ? broker.substring(colon + 1).toInt() : 8883;
-    if (n.method == "button" && (n.pin < 0 || !digitalPinCanOutput(n.pin))) {
-      usb.println("HALO ERR that pin can't be used as an output");
-      continue;
-    }
     mqtt.disconnect();
     WiFi.disconnect();
     cfg = n;
