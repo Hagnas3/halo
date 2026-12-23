@@ -577,7 +577,7 @@ vec2 gp=vW.xz;float mk=walk(gp),nz=fbm(gp*.45),fine=fbm(gp*3.2);float path=smoot
 #elif KIND==1
  vec2 id;vec2 e=tile(gp,id);float gap=smoothstep(.0,.05,min(e.x,e.y));gc=mix(vec3(.06,.08,.07),vec3(.15,.175,.155),h21(id)*.7+fine*.4)*mix(.25,1.,gap);gc=mix(gc,vec3(.03,.065,.04),smoothstep(.52,.68,nz)*.7);gr=mix(.8,.4,smoothstep(.5,.3,nz));
 #elif KIND==2
- gc=mix(vec3(.035,.026,.024),vec3(.12,.085,.07),fine*fine*1.6);float cr=abs(fbm(gp*.85+3.)-.47);float hot=smoothstep(.022,.0,cr)*smoothstep(.48,.62,nz+.06);float edge=smoothstep(.42,.12,mk+(nz-.5)*.5);float fl=fbm(gp*.5+vec2(uTime*.05,-uTime*.03));float lava=edge*smoothstep(.62,.38,fbm(gp*1.3+fl*2.));gl=vec3(2.6,.52,.06)*hot*(.7+.3*sin(uTime*1.4+nz*30.))+vec3(3.,.62,.07)*lava;gc*=1.-max(hot,edge*.6);
+ gc=mix(vec3(.035,.026,.024),vec3(.12,.085,.07),fine*fine*1.6);float cr=abs(fbm(gp*.85+3.)-.47);float hot=smoothstep(.022,.0,cr)*smoothstep(.48,.62,nz+.06);float edge=smoothstep(.42,.12,mk+(nz-.5)*.5);float fl=fbm(gp*.5+vec2(uTime*.05,-uTime*.03));float lava=edge*smoothstep(.62,.38,fbm(gp*1.3+fl*2.));gl=vec3(.8,.15,.02)*hot*(.7+.3*sin(uTime*1.4+nz*30.))+vec3(.6,.12,.015)*lava;gc*=1.-max(hot,edge*.6);
 #elif KIND==3
  vec3 snow=mix(vec3(.4,.5,.62),vec3(.72,.8,.88),smoothstep(.2,.7,hgt*1.3));vec3 ice=mix(vec3(.06,.15,.24),vec3(.16,.32,.44),fine);float ic=smoothstep(.40,.34,nz)*smoothstep(.5,.9,mk);gc=mix(snow,ice,ic);gc=mix(gc,vec3(.75,.9,1.),ic*smoothstep(.02,.0,abs(fbm(gp*1.2+7.)-.48))*.7);gr=mix(.85,.12,ic);gl=vec3(.5,.7,.9)*step(.9965,h21(floor(gp*9.)))*(1.-ic)*.6*step(.5,fract(uTime*.4+h21(floor(gp*9.)+3.)));
 #else
@@ -791,7 +791,7 @@ export class World {
             (type !== 'camp' || Math.hypot(X - this.center.x, Z - this.center.z) > 7)
           ) {
             const k = pick(b.props.clutter);
-            if (k !== 'obelisk') add(k, X + r.range(-0.8, 0.8), Z + r.range(-0.8, 0.8), r.range(0.7, 1.2));
+            if (k !== 'obelisk') add(k, X + r.range(-0.8, 0.8), Z + r.range(-0.8, 0.8), r.range(0.7, 1.2) * (/rock$/.test(k) ? 0.32 : 1)); // walked over, so stones stay ankle high
           }
           if (b.torch && r() < 0.035 && [1, -1].some((i) => depth[I(x + i, z)] === 1 || depth[I(x, z + i)] === 1))
             this.torches.push({ x: X, z: Z, c: b.torch });

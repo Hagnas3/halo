@@ -32,6 +32,7 @@ export class Player {
       boost: 1,
       orbit: 0,
       heals: 0,
+      fills: 0,
     });
     this.refresh();
     this.hp = this.sheet.life;
@@ -143,8 +144,8 @@ export class Player {
     if (i === 0 ? this.hp >= this.sheet.life : this.mana >= this.sheet.mana) return;
     this.flasks[i]--;
     const k = 1 + this.sheet.s.flask / 100;
-    if (i === 0) this.heals = this.sheet.life * 0.5 * k;
-    else this.mana = Math.min(this.sheet.mana, this.mana + this.sheet.mana * 0.6 * k);
+    if (i === 0) this.heals = this.sheet.life * 0.45 * k;
+    else this.fills = this.sheet.mana * 0.5 * k;
     G.fx.embers(this.x, 0.2, this.z, 0.7, 24, i ? 'cold' : 'fire', 2.6);
     G.audio.ui(1);
     G.audio.chime(0);
@@ -285,12 +286,17 @@ export class Player {
       if (this[k] > 0) this[k] = Math.max(0, this[k] - dt);
     if (this.boostT > 0 && (this.boostT -= dt) <= 0) this.boost = 1;
     if (!(this.ghost > 0)) this.dodged = false;
-    this.hp = Math.min(s.life, this.hp + s.regen * dt * (G.world.type === 'camp' ? 20 : 1));
+    this.hp = Math.min(s.life, this.hp + (s.regen + (G.world.type === 'camp' ? s.life * 0.1 : 0)) * dt);
     this.mana = Math.min(s.mana, this.mana + s.manaR * dt);
     if (this.heals > 0) {
-      const h = Math.min(this.heals, s.life * 0.4 * dt);
+      const h = Math.min(this.heals, s.life * 0.12 * dt);
       this.heals -= h;
       this.hp = Math.min(s.life, this.hp + h);
+    }
+    if (this.fills > 0) {
+      const h = Math.min(this.fills, s.mana * 0.16 * dt);
+      this.fills -= h;
+      this.mana = Math.min(s.mana, this.mana + h);
     }
     if ((this.wardT = (this.wardT || 0) - dt) <= 0 && this.ward < s.ward) this.ward = Math.min(s.ward, this.ward + s.ward * 0.22 * dt);
     G.gfx.low = clamp(1 - this.hp / s.life / 0.33);

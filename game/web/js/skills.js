@@ -24,7 +24,7 @@ const reach = (p, rot, max) => {
 export const SKILLS = {
   // Basics, free and always at hand ------------------------------------------
   cleave: {
-    name: 'Cleave',
+    name: 'Hewing Blow',
     type: 'phys',
     act: 'swing',
     time: 0.62,
@@ -52,7 +52,7 @@ export const SKILLS = {
     anim: (p) => ['swing', 'swing2', 'slam'][(p.combo || 0) % 3],
   },
   quickshot: {
-    name: 'Quickshot',
+    name: "Ullr's Arrow",
     type: 'phys',
     act: 'bow',
     time: 0.46,
@@ -64,7 +64,7 @@ export const SKILLS = {
     },
   },
   emberbolt: {
-    name: 'Ember Bolt',
+    name: 'Muspel Spark',
     type: 'fire',
     act: 'swing2',
     time: 0.52,
@@ -95,7 +95,7 @@ export const SKILLS = {
     },
   },
   soulbolt: {
-    name: 'Soul Bolt',
+    name: "Hel's Whisper",
     type: 'shadow',
     act: 'point',
     time: 0.56,
@@ -123,7 +123,7 @@ export const SKILLS = {
 
   // Ironbound ------------------------------------------------------------------
   faultline: {
-    name: 'Faultline',
+    name: "Ymir's Rift",
     type: 'phys',
     cost: 11,
     cd: 3.2,
@@ -160,7 +160,7 @@ export const SKILLS = {
     },
   },
   bullrush: {
-    name: 'Bullrush',
+    name: "Gullinbursti's Rush",
     type: 'phys',
     cost: 14,
     cd: 6,
@@ -201,7 +201,7 @@ export const SKILLS = {
     },
   },
   roar: {
-    name: 'Kindled Roar',
+    name: 'Berserkergang',
     type: 'fire',
     cost: 16,
     cd: 11,
@@ -234,7 +234,7 @@ export const SKILLS = {
     },
   },
   magmaheart: {
-    name: 'Magma Heart',
+    name: 'Heart of Muspel',
     type: 'fire',
     cost: 22,
     cd: 16,
@@ -279,7 +279,7 @@ export const SKILLS = {
     },
   },
   titanfall: {
-    name: 'Titanfall',
+    name: "Mjolnir's Fall",
     type: 'phys',
     cost: 40,
     cd: 26,
@@ -369,7 +369,7 @@ export const SKILLS = {
 
   // Stalker ----------------------------------------------------------------------
   splitwind: {
-    name: 'Splitwind',
+    name: 'Huginn and Muninn',
     type: 'phys',
     cost: 9,
     cd: 2.4,
@@ -411,7 +411,7 @@ export const SKILLS = {
     },
   },
   rimesnare: {
-    name: 'Rimesnare',
+    name: "Skadi's Snare",
     type: 'cold',
     cost: 13,
     cd: 5,
@@ -451,7 +451,7 @@ export const SKILLS = {
     },
   },
   stormpin: {
-    name: 'Stormpin',
+    name: "Thor's Nail",
     type: 'light',
     cost: 15,
     cd: 7,
@@ -501,7 +501,7 @@ export const SKILLS = {
     },
   },
   shadowstep: {
-    name: 'Shadowstep',
+    name: "Loki's Double",
     type: 'shadow',
     cost: 14,
     cd: 8,
@@ -560,7 +560,7 @@ export const SKILLS = {
     },
   },
   starfall: {
-    name: 'Starfall Volley',
+    name: 'Valkyrie Rain',
     type: 'light',
     cost: 38,
     cd: 24,
@@ -620,7 +620,7 @@ export const SKILLS = {
 
   // Cindermage ----------------------------------------------------------------------
   emberorb: {
-    name: 'Ember Orb',
+    name: "Sol's Ember",
     type: 'fire',
     cost: 14,
     cd: 4.5,
@@ -689,7 +689,7 @@ export const SKILLS = {
     },
   },
   rimering: {
-    name: 'Rime Ring',
+    name: 'Breath of Niflheim',
     type: 'cold',
     cost: 16,
     cd: 6,
@@ -713,7 +713,7 @@ export const SKILLS = {
     },
   },
   arcstorm: {
-    name: 'Arcstorm',
+    name: "Thor's Chain",
     type: 'light',
     cost: 12,
     cd: 1.1,
@@ -732,7 +732,7 @@ export const SKILLS = {
     },
   },
   cinderstep: {
-    name: 'Cinder Step',
+    name: "Logi's Step",
     type: 'fire',
     cost: 15,
     cd: 6.5,
@@ -762,7 +762,7 @@ export const SKILLS = {
     },
   },
   fallingsun: {
-    name: 'Falling Sun',
+    name: "Surtr's Sun",
     type: 'fire',
     cost: 44,
     cd: 22,
@@ -785,7 +785,7 @@ export const SKILLS = {
 
   // Gravecaller --------------------------------------------------------------------------
   raise: {
-    name: 'Raise Fallen',
+    name: 'Wake the Einherjar',
     type: 'shadow',
     cost: 16,
     cd: 1.5,
@@ -815,7 +815,7 @@ export const SKILLS = {
     },
   },
   corpsebloom: {
-    name: 'Corpse Bloom',
+    name: "Nidhogg's Feast",
     type: 'shadow',
     cost: 12,
     cd: 0.9,
@@ -840,7 +840,7 @@ export const SKILLS = {
     },
   },
   bonegarden: {
-    name: 'Bone Garden',
+    name: 'Ribs of Nastrond',
     type: 'phys',
     cost: 18,
     cd: 9,
@@ -897,7 +897,7 @@ export const SKILLS = {
     },
   },
   soulleash: {
-    name: 'Soul Leash',
+    name: 'Gleipnir',
     type: 'shadow',
     cost: 20,
     cd: 8,
@@ -969,7 +969,7 @@ export const SKILLS = {
     },
   },
   hollowstar: {
-    name: 'Hollow Star',
+    name: 'Ginnungagap',
     type: 'shadow',
     cost: 46,
     cd: 26,

@@ -15,11 +15,16 @@ export const U = {
   uCut: { value: 1 },
   uRim: { value: new T.Color(0.25, 0.32, 0.45) },
   uDark: { value: 0 },
+  uGlow: { value: 1 },
 };
 
 const FinalShader = {
   uniforms: {
     tDiffuse: { value: null },
+    tDepth: { value: null },
+    uPx: { value: new T.Vector2(1, 1) },
+    uPixel: { value: 1 },
+    uClip: { value: new T.Vector2(4, 120) },
     uTime: U.uTime,
     uRes: { value: new T.Vector2(1, 1) },
     uHurt: { value: 0 },
@@ -35,6 +40,9 @@ const FinalShader = {
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader: `
 varying vec2 vUv;uniform sampler2D tDiffuse;uniform vec2 uRes;uniform float uTime,uHurt,uLow,uFade,uSlow,uExposure;uniform vec3 uTint,uLift;uniform vec4 uFlash;uniform vec4 uRipple[4];
+uniform sampler2D tDepth;uniform vec2 uPx,uClip;uniform float uPixel;
+float far(vec2 p){float z=texture2D(tDepth,p).x*2.-1.;return 2.*uClip.x*uClip.y/(uClip.y+uClip.x-z*(uClip.y-uClip.x));}
+float bayer(vec2 p){p=mod(p,4.);vec2 a=floor(p*.5),b=mod(p,2.);return (4.*mod(2.*b.x+3.*b.y,4.)+mod(2.*a.x+3.*a.y,4.)+.5)/16.;}
 vec3 aces(vec3 v){const mat3 a=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777);const mat3 b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
 v=a*v;v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081);return clamp(b*v,0.,1.);}
 void main(){
@@ -45,6 +53,12 @@ void main(){
   vec3 col=ab>.0001?vec3(texture2D(tDiffuse,uv+c*ab).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-c*ab).b):texture2D(tDiffuse,uv).rgb;
   col=max(col,0.)*uExposure*uTint+uLift;
   float lum=dot(col,vec3(.21,.71,.08));
+  if(uPixel>.5){
+    // A dark line around everything that stands out from what is behind it.
+    float d=far(uv),n=max(max(far(uv+vec2(uPx.x,0.)),far(uv-vec2(uPx.x,0.))),max(far(uv+vec2(0.,uPx.y)),far(uv-vec2(0.,uPx.y))));
+    float line=smoothstep(.55,1.1,n-d)*smoothstep(70.,38.,d)*smoothstep(1.4,.5,lum);
+    col*=1.-.62*line;
+  }
   col=mix(col,vec3(lum)*vec3(.8,.95,1.25),uSlow*.6);
   col=mix(col,vec3(lum)*vec3(1.1,.75,.7),uLow*.45);
   col=aces(col);
@@ -52,7 +66,8 @@ void main(){
   col=mix(col,vec3(.55,.02,.02),clamp((uHurt*.7+uLow*(.25+.1*sin(uTime*5.)))*smoothstep(.12,.6,e),0.,.8));
   col=mix(col,uFlash.rgb,uFlash.a);
   col=pow(col*uFade,vec3(1./2.2));
-  col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2))+uTime)*43758.5)-.5)/120.;
+  if(uPixel>.5)col=floor(col*34.+bayer(gl_FragCoord.xy)*.6+.2)/34.;
+  else col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2))+uTime)*43758.5)-.5)/120.;
   gl_FragColor=vec4(col,1.);
 }`,
 };
@@ -73,7 +88,7 @@ export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim,uFocus;uniform float uTime,uCut;${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
+        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim,uFocus;uniform float uTime,uCut,uGlow;${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
@@ -84,7 +99,7 @@ ${figure ? 'float dn=vn(vP.xy*2.+vP.z*1.7)*.7+vn(vP.zy*5.)*.3;float de=vFx.z*1.1
       .replace(
         '#include <emissivemap_fragment>',
         `
-totalEmissiveRadiance+=diffuseColor.rgb*vGlow;
+totalEmissiveRadiance+=diffuseColor.rgb*min(vGlow,1.6)*.7*(.35+.65*uGlow);
 float rim=pow(1.-clamp(dot(normalize(normal),normalize(vViewPosition)),0.,1.),3.);
 totalEmissiveRadiance+=uRim*rim*${figure ? '1.' : '.25'}*(.15+diffuseColor.rgb);
 ${
@@ -108,7 +123,10 @@ export const QUALITY = {
 };
 
 export class Gfx {
-  constructor(canvas, quality = 'high') {
+  constructor(canvas, quality = 'high', pixels = 'fine') {
+    this.canvas = canvas;
+    this.pixels = pixels;
+    this.glow = 1;
     this.q = QUALITY[quality] || QUALITY.high;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
@@ -136,10 +154,16 @@ export class Gfx {
       return l;
     });
     this.wants = [];
-    const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: this.q.msaa });
+    const rt = new T.WebGLRenderTarget(4, 4, {
+      type: T.HalfFloatType,
+      samples: this.q.msaa,
+      minFilter: T.NearestFilter,
+      magFilter: T.NearestFilter,
+      depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType),
+    });
     this.composer = new T.EffectComposer(this.renderer, rt);
     this.composer.addPass(new T.RenderPass(this.scene, this.camera));
-    this.bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.55, 0.55, 0.92);
+    this.bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.2, 0.4, 1);
     this.composer.addPass(this.bloom);
     this.final = new T.ShaderPass(FinalShader);
     this.fu = this.final.uniforms;
@@ -164,16 +188,28 @@ export class Gfx {
     addEventListener('resize', () => this.resize());
     this.resize();
   }
+  /** Draws the world small and shows it large: one drawn pixel covers a few of the screen's. */
   resize() {
     const w = innerWidth,
       h = innerHeight,
-      px = Math.min(devicePixelRatio || 1, 2) * (this.q.px > 1 ? 1 : this.q.px);
-    this.renderer.setPixelRatio(px);
-    this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(px);
-    this.composer.setSize(w, h);
+      dpr = devicePixelRatio || 1,
+      rows = { off: 0, fine: 430, coarse: 300 }[this.pixels],
+      n = rows ? Math.max(1, Math.round((h * dpr) / rows)) : 1,
+      px = rows ? dpr / n : Math.min(dpr, 2) * Math.min(1, this.q.px);
+    // Whole pixels only, so every one of them comes out equally large.
+    const W = rows ? Math.ceil((w * dpr) / n) : Math.floor(w * px),
+      H = rows ? Math.ceil((h * dpr) / n) : Math.floor(h * px);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(W, H, false);
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(W, H);
+    this.canvas.classList.toggle('px', !!rows);
+    this.canvas.style.width = rows ? `${(W * n) / dpr}px` : '';
+    this.canvas.style.height = rows ? `${(H * n) / dpr}px` : '';
     this.fu.uRes.value.set(w, h);
-    this.camera.aspect = w / h;
+    this.fu.uPx.value.set(1 / W, 1 / H);
+    this.fu.uPixel.value = rows ? 1 : 0;
+    this.camera.aspect = W / H;
     this.camera.updateProjectionMatrix();
   }
   setMood(m) {
@@ -186,10 +222,10 @@ export class Gfx {
     this.hemi.groundColor.set(m.hemi2);
     this.hemi.intensity = m.hemiI;
     this.fu.uTint.value.set(m.tint || '#ffffff');
-    this.fu.uExposure.value = m.exposure ?? 1;
+    this.fu.uExposure.value = (m.exposure ?? 1) * 1.15;
     U.uRim.value.set(m.rim || '#5a6b88').multiplyScalar(m.rimI ?? 1);
     this.lantern.color.set(m.lantern || '#ffb060');
-    this.lanternI = m.lanternI ?? 40;
+    this.lanternI = (m.lanternI ?? 40) * 0.62;
     this.sunDir.set(...(m.dir || [0.5, 1, 0.25])).normalize();
   }
   shake(v) {
@@ -201,7 +237,7 @@ export class Gfx {
     this.ripples.length = Math.min(4, this.ripples.length);
   }
   light(x, y, z, color, intensity, reach = 10) {
-    this.wants.push([x, y, z, color, intensity, reach]);
+    this.wants.push([x, y, z, color, Math.min(34, intensity * 0.3) * this.glow, reach]);
   }
   /** Where the mouse points on the ground. */
   pick(nx, ny, out) {
@@ -218,6 +254,7 @@ export class Gfx {
   }
   update(dt, real) {
     U.uTime.value += dt;
+    U.uGlow.value = this.glow;
     this.zoom = damp(this.zoom, this.zoomTo, 2.5, real);
     this.look.x = damp(this.look.x, this.focus.x, 9, real);
     this.look.z = damp(this.look.z, this.focus.z, 9, real);
@@ -265,7 +302,7 @@ export class Gfx {
     f.uHurt.value = this.hurt;
     f.uSlow.value = damp(f.uSlow.value, this.slow, 8, real);
     f.uLow.value = damp(f.uLow.value, this.low, 4, real);
-    f.uFlash.value.w = clamp(this.flash);
+    f.uFlash.value.w = clamp(this.flash) * 0.45 * this.glow;
     for (let i = 0; i < 4; i++) {
       const r = this.ripples[i],
         v = f.uRipple.value[i];
@@ -278,7 +315,9 @@ export class Gfx {
   }
   render() {
     this.renderer.info.reset();
-    this.bloom.enabled = this.q.bloom;
+    this.bloom.enabled = this.q.bloom && this.glow > 0.05;
+    this.bloom.strength = 0.2 * this.glow;
+    this.fu.tDepth.value = this.composer.readBuffer.depthTexture;
     this.composer.render();
   }
 }

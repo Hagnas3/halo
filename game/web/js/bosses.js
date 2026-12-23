@@ -80,7 +80,7 @@ export const BOSSES = {
             b.face();
             b.anim('gore', 1.05);
             warn(
-              { kind: CONE, x: b.x, z: b.z, r: 5.4, h: 0.85, rot: b.rot },
+              { kind: CONE, x: b.x, z: b.z, r: 5.4, h: 0.85, rot: b.rot, hide: true },
               0.6,
               () => {
                 G.fx.arc(b.x, b.z, b.rot, 5.6, 0.95, '#d8c8a0', { dir: i % 2 ? 1 : -1, y: 1.4 });
@@ -118,7 +118,7 @@ export const BOSSES = {
             G.audio.roar(0.8, b.x, b.z);
             const L = 22;
             warn(
-              { kind: LINE, x: b.x, z: b.z, r: 3, len: L, rot: b.rot },
+              { kind: LINE, x: b.x, z: b.z, r: 3, len: L, rot: b.rot, hide: true },
               i ? 0.7 : 0.95,
               () => {
                 b.dash = { rot: b.rot, v: 27, t: L / 27, dmg: 1.6, push: 16, dust: true, wall: i === (low ? 2 : 0) };
@@ -444,7 +444,7 @@ export const BOSSES = {
           b.face();
           b.anim('swing', 1.5);
           warn(
-            { kind: CONE, x: b.x, z: b.z, r: 7.5, h: 1.4, rot: b.rot },
+            { kind: CONE, x: b.x, z: b.z, r: 7.5, h: 1.4, rot: b.rot, hide: true },
             0.78,
             () => {
               G.fx.arc(b.x, b.z, b.rot, 7.8, 1.5, '#ff8030', { y: 1.3, life: 0.4 });
@@ -646,7 +646,7 @@ export const BOSSES = {
             for (let k = -3; k <= 3; k++) {
               const h = b.rot + k * 0.22 + off;
               warn(
-                { kind: LINE, x: b.x, z: b.z, r: 0.7, len: 18, rot: h, c: '#60b0ff' },
+                { kind: LINE, x: b.x, z: b.z, r: 0.7, len: 18, rot: h, c: '#60b0ff', hide: true },
                 0.55,
                 () =>
                   shoot({
@@ -745,7 +745,7 @@ export const BOSSES = {
                 f.anim('point', 0.9);
                 const h = f.rot;
                 warn(
-                  { kind: LINE, x: f.x, z: f.z, r: 0.7, len: 20, rot: h, c: '#60b0ff' },
+                  { kind: LINE, x: f.x, z: f.z, r: 0.7, len: 20, rot: h, c: '#60b0ff', hide: true },
                   0.7,
                   () =>
                     shoot({
@@ -996,7 +996,7 @@ export const BOSSES = {
             b.face();
             b.anim(i % 2 ? 'swing2' : 'swing', 0.95);
             warn(
-              { kind: CONE, x: b.x, z: b.z, r: 6, h: 1.05, rot: b.rot },
+              { kind: CONE, x: b.x, z: b.z, r: 6, h: 1.05, rot: b.rot, hide: true },
               0.52,
               () => {
                 G.fx.arc(b.x, b.z, b.rot, 6.2, 1.15, '#ffc050', { dir: i % 2 ? -1 : 1 });
@@ -1092,7 +1092,7 @@ export const BOSSES = {
             b.face();
             b.anim('thrust', 1.1);
             warn(
-              { kind: LINE, x: b.x, z: b.z, r: 2.4, len: 15, rot: b.rot, c: '#a060ff' },
+              { kind: LINE, x: b.x, z: b.z, r: 2.4, len: 15, rot: b.rot, c: '#a060ff', hide: true },
               0.6,
               () => {
                 b.dash = { rot: b.rot, v: 32, t: 0.42, dmg: 1.2, push: 8 };
@@ -1314,7 +1314,7 @@ export class Boss extends Foe {
     this.boss = true;
     this.id = id;
     this.scale = d.scale;
-    this.max = this.hp = foeLife(lvl) * d.life * (o.tough || 1);
+    this.max = this.hp = foeLife(lvl) * 0.85 * d.life * (o.tough || 1);
     this.dmg = foeDmg(lvl) * d.dmg;
     this.mode = 'face';
     this.wake = 2.4;

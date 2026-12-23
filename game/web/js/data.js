@@ -9,7 +9,7 @@ export const STAT = {
   lifeP: '#% increased maximum life',
   mana: '+# maximum mana',
   manaP: '#% increased maximum mana',
-  regen: '# life regenerated per second',
+  regen: '# life regenerated every 2 seconds',
   manaR: '#% faster mana regeneration',
   ward: '+# maximum ward',
   wardP: '#% increased maximum ward',
@@ -144,7 +144,7 @@ export const FAUNA = {
 export const xpFor = (l) => Math.round((11 + 6.5 * Math.pow(l, 1.08)) * (6 + 2.2 * l));
 export const foeXp = (l) => 6 + 2.2 * l;
 export const foeLife = (l) => 30 * (1 + 0.32 * (l - 1) + 0.055 * (l - 1) ** 2) * (l > 35 ? 1.06 ** (l - 35) : 1);
-export const foeDmg = (l) => 6 * (1 + 0.2 * (l - 1) + 0.014 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
+export const foeDmg = (l) => 6.5 * (1 + 0.2 * (l - 1) + 0.014 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
 export const weaponDmg = (l) => 7 * (1 + 0.2 * (l - 1) + 0.012 * (l - 1) ** 2);
 
 // Items ----------------------------------------------------------------------
@@ -443,21 +443,21 @@ const WING = {
     },
     skills: ['faultline', 'bullrush', 'roar', 'magmaheart', 'titanfall'],
     big: [
-      ['Stoneblood', { lifeP: 9, regen: 3 }, 'The mountain does not hurry.'],
-      ['Avalanche', { area: 14, stun: 25 }, 'One stone, then all of them.'],
-      ['Iron Tide', { armourP: 35, resAll: 8 }, 'Let it break on you.'],
-      ['Heart of the Forge', { fire: 28, phys: 28 }, 'Everything bends when it is hot enough.'],
+      ['Blood of Ymir', { lifeP: 9, regen: 3 }, 'The mountain does not hurry.'],
+      ["Jotunn's Stride", { area: 14, stun: 25 }, 'One stone, then all of them.'],
+      ['Shieldwall', { armourP: 35, resAll: 8 }, 'Let it break on you.'],
+      ["Brokkr's Forge", { fire: 28, phys: 28 }, 'Everything bends when it is hot enough.'],
     ],
     key: [
-      ['Slow Giant', 'giant', 'Your hits deal 60% more damage and reach 30% further. You attack 25% slower.'],
-      ['Blood Price', 'blood', 'Skills cost life instead of mana, and you leech 3% of all damage.'],
+      ["Hrungnir's Weight", 'giant', 'Your hits deal 60% more damage and reach 30% further. You attack 25% slower.'],
+      ['Blót', 'blood', 'Skills cost life instead of mana, and you leech 3% of all damage.'],
     ],
     mut: {
-      faultline: ['Splitting Stone', 'Faultline tears open in three directions'],
-      bullrush: ['Unstoppable', 'Bullrush can be used again at once if it kills'],
-      roar: ['Come Closer', 'Kindled Roar drags enemies to you and gives ward for each one'],
-      magmaheart: ['Eruption', 'Magma Heart also hurls burning rock while it lasts'],
-      titanfall: ['Worldbreaker', 'Titanfall leaves a lake of fire'],
+      faultline: ['Three Roots', 'The rift tears open in three directions'],
+      bullrush: ['Gallop of Sleipnir', 'The rush can be used again at once if it kills'],
+      roar: ['Howl of Fenrir', 'Your roar drags enemies to you and gives ward for each one'],
+      magmaheart: ['Wrath of Surtr', 'The heart also hurls burning rock while it lasts'],
+      titanfall: ['Ragnarök', 'The hammer leaves a lake of fire'],
     },
   },
   stalker: {
@@ -472,21 +472,21 @@ const WING = {
     },
     skills: ['splitwind', 'rimesnare', 'stormpin', 'shadowstep', 'starfall'],
     big: [
-      ['Fleetfoot', { move: 8, speed: 5 }, 'Be somewhere else.'],
-      ['Trapper', { cdr: 14, ail: 20 }, 'Patience has teeth.'],
-      ['Eye of the Needle', { crit: 5, critM: 20 }, 'There is always a gap.'],
-      ['Killing Season', { dmg: 28, kill: 5 }, 'Nobody counts the arrows.'],
+      ["Ratatoskr's Haste", { move: 8, speed: 5 }, 'Be somewhere else.'],
+      ["Skadi's Patience", { cdr: 14, ail: 20 }, 'Patience has teeth.'],
+      ['Eye of Odin', { crit: 5, critM: 20 }, 'There is always a gap.'],
+      ['The Wild Hunt', { dmg: 28, kill: 5 }, 'Nobody counts the arrows.'],
     ],
     key: [
-      ['Glass Arrow', 'glass', 'You deal 50% more damage. Your maximum life is 35% lower.'],
-      ['Perfect Dodge', 'dodge', 'Dodging an attack at the last moment slows time, and your next hit is critical.'],
+      ['Mistletoe Arrow', 'glass', 'You deal 50% more damage. Your maximum life is 35% lower.'],
+      ['Blink of the Norns', 'dodge', 'Dodging an attack at the last moment slows time, and your next hit is critical.'],
     ],
     mut: {
-      splitwind: ['Full Circle', 'Splitwind looses arrows in every direction'],
-      rimesnare: ['Brittle', 'Enemies that die frozen shatter and hurt everything around them'],
-      stormpin: ['Conductor', 'You can place three Stormpins, and lightning runs between them'],
-      shadowstep: ['Twin Shade', 'Your shade fights with its own bow for 5 seconds'],
-      starfall: ['Comet Rain', 'Comets fall among the arrows'],
+      splitwind: ['Draupnir', 'The ravens fly in every direction'],
+      rimesnare: ['Heart of Frost', 'Enemies that die frozen shatter and hurt everything around them'],
+      stormpin: ['Storm Herd', 'You can place three nails, and lightning runs between them'],
+      shadowstep: ['Sons of Loki', 'Your double fights with its own bow for 5 seconds'],
+      starfall: ['Sparks of Muspel', 'Comets fall among the arrows'],
     },
   },
   cinder: {
@@ -501,21 +501,21 @@ const WING = {
     },
     skills: ['emberorb', 'rimering', 'arcstorm', 'cinderstep', 'fallingsun'],
     big: [
-      ['Deep Well', { manaP: 18, manaR: 25 }, 'It has no bottom.'],
-      ['Kindling', { fire: 20, ail: 25 }, 'Start small.'],
-      ['Veil of Sparks', { wardP: 25, resAll: 8 }, 'Touch it and see.'],
-      ['Trinity', { fire: 20, cold: 20, light: 20 }, 'Three voices, one word.'],
+      ["Mimir's Well", { manaP: 18, manaR: 25 }, 'It has no bottom.'],
+      ["Logi's Hunger", { fire: 20, ail: 25 }, 'Start small.'],
+      ['Vafrlogi', { wardP: 25, resAll: 8 }, 'Touch it and see.'],
+      ['Three Norns', { fire: 20, cold: 20, light: 20 }, 'Three voices, one word.'],
     ],
     key: [
-      ['Living Storm', 'storm', 'Every third skill costs nothing and deals 70% more damage.'],
-      ['Mind over Flesh', 'mind', '40% of the damage you take is taken from mana first.'],
+      ["Thor's Breath", 'storm', 'Every third skill costs nothing and deals 70% more damage.'],
+      ["Odin's Offering", 'mind', '40% of the damage you take is taken from mana first.'],
     ],
     mut: {
-      emberorb: ['Twin Suns', 'Ember Orb sends out two orbs that circle each other'],
-      rimering: ['Second Winter', 'Rime Ring bursts again, wider'],
-      arcstorm: ['Overload', 'Arcstorm jumps four more times, and shocked enemies burst when they die'],
-      cinderstep: ['Trail of Fire', 'Cinder Step leaves a wall of fire along its path'],
-      fallingsun: ['Shattered Sun', 'Falling Sun breaks into six more'],
+      emberorb: ['Sol and Mani', 'The ember sends out two orbs that circle each other'],
+      rimering: ['Fimbulwinter', 'The frost bursts again, wider'],
+      arcstorm: ['Broken Bifrost', 'The chain jumps four more times, and shocked enemies burst when they die'],
+      cinderstep: ['Wake of Logi', 'The step leaves a wall of fire along its path'],
+      fallingsun: ['Bite of Skoll', 'The sun breaks into six more'],
     },
   },
   grave: {
@@ -530,24 +530,39 @@ const WING = {
     },
     skills: ['raise', 'corpsebloom', 'bonegarden', 'soulleash', 'hollowstar'],
     big: [
-      ['Marrow Oath', { minLife: 30, minion: 15 }, 'They remember who called.'],
-      ['Rot and Bloom', { area: 14, ail: 25 }, 'The garden needs feeding.'],
-      ['Borrowed Breath', { leech: 1.2, lifeP: 6 }, 'You will not be needing it.'],
-      ['Procession', { minion: 28, shadow: 20 }, 'Behind you, always.'],
+      ['Oath of the Fallen', { minLife: 30, minion: 15 }, 'They remember who called.'],
+      ['Root of Nidhogg', { area: 14, ail: 25 }, 'The garden needs feeding.'],
+      ["Draugr's Breath", { leech: 1.2, lifeP: 6 }, 'You will not be needing it.'],
+      ["Naglfar's Crew", { minion: 28, shadow: 20 }, 'Behind you, always.'],
     ],
     key: [
-      ['One Flesh', 'flesh', 'Your minions take 35% of the damage meant for you.'],
-      ['Half Alive', 'lich', 'Your maximum life is halved. Your ward is doubled and grows by 60.'],
+      ['Shared Barrow', 'flesh', 'Your minions take 35% of the damage meant for you.'],
+      ['Half of Hel', 'lich', 'Your maximum life is halved. Your ward is doubled and grows by 60.'],
     ],
     mut: {
-      raise: ['Bone Archers', 'You can hold two more of the dead, and half of them shoot'],
-      corpsebloom: ['Chain Bloom', 'Whatever Corpse Bloom kills blooms as well'],
-      bonegarden: ['Thorned Cage', 'Bone Garden keeps tearing and pulls enemies in'],
-      soulleash: ['Harvest', 'Leashed enemies release hunting wisps as they suffer'],
-      hollowstar: ['Event Horizon', 'Hollow Star lasts longer and hits harder for each enemy it holds'],
+      raise: ['Bows of Valhalla', 'You can hold two more of the dead, and half of them shoot'],
+      corpsebloom: ['Endless Feast', 'Whatever the feast kills bursts as well'],
+      bonegarden: ['Jaws of Garm', 'The ribs keep tearing and pull enemies in'],
+      soulleash: ['Toll of the Valkyries', 'Bound enemies release hunting wisps as they suffer'],
+      hollowstar: ['The Yawning Gap', 'The gap lasts longer and hits harder for each enemy it holds'],
     },
   },
 };
+/** Which runes are cut into the stones of each wing. */
+const RUNE = {
+  warden: { t: 'uruz', l: 'algiz', r: 'tiwaz', m: 'thurisaz', o: 'kenaz', p: 'berkano', u: 'sowilo' },
+  stalker: { t: 'ehwaz', l: 'raido', r: 'nauthiz', m: 'isa', o: 'hagalaz', p: 'eihwaz', u: 'dagaz' },
+  cinder: { t: 'laguz', l: 'isa', r: 'kenaz', m: 'hagalaz', o: 'ansuz', p: 'algiz', u: 'dagaz' },
+  grave: { t: 'perthro', l: 'mannaz', r: 'eihwaz', m: 'othala', o: 'ingwaz', p: 'berkano', u: 'jera' },
+};
+const BIND = {
+  warden: ['uruz+berkano', 'thurisaz+raido', 'algiz+algiz', 'kenaz+tiwaz'],
+  stalker: ['ehwaz+raido', 'isa+nauthiz', 'ansuz+tiwaz', 'fehu+dagaz'],
+  cinder: ['laguz+ansuz', 'kenaz+uruz', 'algiz+sowilo', 'kenaz+hagalaz'],
+  grave: ['othala+mannaz', 'jera+ingwaz', 'perthro+laguz', 'mannaz+raido'],
+};
+const KEY = { warden: ['thurisaz', 'fehu'], stalker: ['tiwaz', 'perthro'], cinder: ['ansuz', 'mannaz'], grave: ['othala', 'hagalaz'] };
+const TURN = ['gebo', 'wunjo', 'jera', 'fehu', 'dagaz'];
 const LAYOUT = [
   // id, distance, angle, kind, links
   ['t1', 140, 0, 't', 'S'],
@@ -606,19 +621,20 @@ export const SKILL_HOME = {};
         n = { id: `${c}.${id}`, cls: c, x: Math.cos(th) * d, y: -Math.sin(th) * d, link: links.split(',').map((l) => `${c}.${l}`), kind, mods: {} };
       if (w.small[kind]) {
         n.mods = w.small[kind];
+        n.rune = RUNE[c][kind];
         n.kind = 'small';
       } else if (kind === 'big') {
         const [nm, mods, text] = w.big[+id[1]];
-        Object.assign(n, { name: nm, mods, text });
+        Object.assign(n, { name: nm, mods, text, rune: BIND[c][+id[1]] });
       } else if (kind === 'key') {
         const [nm, f, text] = w.key[+id[1]];
-        Object.assign(n, { name: nm, f, rule: text });
+        Object.assign(n, { name: nm, f, rule: text, rune: KEY[c][+id[1]] });
       } else if (kind === 'skill') {
         n.skill = w.skills[+id[1]];
         SKILL_HOME[n.skill] = n.id;
       } else if (kind === 'mut') {
         const s = w.skills[+id[1]];
-        Object.assign(n, { name: w.mut[s][0], rule: w.mut[s][1], f: 'm:' + s, of: s });
+        Object.assign(n, { name: w.mut[s][0], rule: w.mut[s][1], f: 'm:' + s, of: s, rune: TURN[+id[1]] });
       }
       TREE[n.id] = n;
     }
@@ -675,8 +691,8 @@ export function sheet(ch) {
   o.ward = Math.round(o.ward);
   o.weapon = (w || weaponDmg(1) * 0.8) + s.wdmg;
   o.armour = (c.base.armour + l * 1.5 + s.armour) * (1 + s.armourP / 100);
-  o.regen = o.life * 0.004 + s.regen;
-  o.manaR = (3 + o.mana * 0.028) * (1 + s.manaR / 100);
+  o.regen = o.life * 0.001 + s.regen * 0.5;
+  o.manaR = (1.4 + o.mana * 0.012) * (1 + s.manaR / 100);
   o.res = Object.fromEntries(['fire', 'cold', 'light', 'shadow'].map((k) => [k, Math.min(75, s[k + 'R'] + s.resAll)]));
   o.move = c.base.move * (1 + Math.min(60, s.move) / 100);
   o.crit = Math.min(75, 5 + s.crit);

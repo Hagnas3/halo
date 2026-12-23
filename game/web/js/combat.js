@@ -225,24 +225,50 @@ export const inLine = (x, z, rot, len, w, t) => {
   return f > -t.r && f < len + t.r && l < w / 2 + t.r * 0.7;
 };
 
-/** Shows a danger area, then calls fn. The heart of every enemy attack. */
+/** An area that will be hit, then calls fn. The heart of every enemy attack.
+ * A great blow (from a boss, or out of the sky) darkens the ground first. Ordinary
+ * enemies show nothing there: their bodies tell what is coming, and the area
+ * turns with them until they commit. */
 export function warn(shape, time, fn, src) {
   const kind = shape.kind ?? DISC,
-    w = G.fx.warn({ ...shape, kind, time });
+    own = src && !src.boss && !shape.fixed,
+    w = G.fx.warn({ ...shape, kind, time, hide: own || shape.hide });
+  if (own) {
+    const turn = (shape.rot ?? src.rot) - src.rot,
+      d = dist(src, shape),
+      side = d > 0.05 ? angTo(src, shape) - src.rot : 0;
+    w.sync = () => {
+      if (src.gone) return;
+      w.rot = shape.rot = src.rot + turn;
+      w.x = shape.x = src.x + Math.sin(src.rot + side) * d;
+      w.z = shape.z = src.z + Math.cos(src.rot + side) * d;
+    };
+  }
+  // A boss shows its own blows with its body: sparks while it winds up, a glint when it is about to land.
+  if (shape.hide) {
+    const top = 1.9 * (src.scale || 1),
+      sure = () => !src.gone && !(src.stun > 0);
+    for (let t = 0; t < time - 0.1; t += 0.12) after(t, () => sure() && G.fx.motes(src.x, 0.7, src.z, 1.6, 2, 'fire'));
+    after(
+      Math.max(0, time - 0.3),
+      () => sure() && G.fx.p.emit({ p: [src.x, top, src.z], life: 0.22, s0: 1.1, s1: 0.2, c0: col('#fff0d0', 0.9), k: 6, spin: 4 }),
+    );
+  }
   after(time, () => {
     if (src && (src.gone || (src.stun > 0 && !shape.keep))) {
       w.off = true;
       return;
     }
+    w.sync?.();
     fn(shape);
   });
   return w;
 }
 export const warnDisc = (x, z, r, time, dmg, type, src, o = {}) =>
   warn(
-    { x, z, r, c: o.c, keep: o.keep },
+    { x, z, r, c: o.c, keep: o.keep, fixed: o.fixed },
     time,
-    () => {
+    ({ x, z }) => {
       (o.boom || ((X, Z) => G.fx.explode(X, Z, r, type, { shake: o.shake })))(x, z);
       blast(x, z, r, dmg, type, src, o);
       o.then?.();
