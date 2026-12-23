@@ -1,7 +1,7 @@
 import { G, R, TAU, angTo, clamp, col, damp, dist, turnTo, lerp } from './util.js';
 import { CONE, CRACK, DISC, FROST, HOOP, LAVA, LINE, RUNE, SAFE, VOID } from './fx.js';
 import { after, allies, blast, every, hurt, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
-import { Foe, burning, spawn } from './foes.js';
+import { Foe, appear, burning, spawn, vanish } from './foes.js';
 import { foeDmg, foeLife } from './data.js';
 
 const P = () => G.player;
@@ -197,7 +197,10 @@ export const BOSSES = {
             ],
         });
       }
-      for (let i = 0; i < 3; i++) spawn('gnawer', b.x + R.range(-5, 5), b.z + R.range(-5, 5), b.lvl).woke = true;
+      for (let i = 0; i < 3; i++) {
+        const q = G.world.near(b.x + R.range(-5, 5), b.z + R.range(-5, 5));
+        spawn('gnawer', q.x, q.z, b.lvl).woke = true;
+      }
       while (blooms.some(alive)) {
         b.hp = Math.min(b.max, b.hp + b.max * 0.0035 * blooms.filter(alive).length);
         if (R() < 0.35) {
@@ -386,7 +389,6 @@ export const BOSSES = {
               const h = (i / l.length) * TAU + 0.6,
                 x = C().x + Math.cos(h) * 11,
                 z = C().z + Math.sin(h) * 11;
-              G.fx.flames(x, 0.1, z, 0.8, 16, 'poison', 1.2, 3);
               spawn(k, x, z, b.lvl, { frac: 0.7 }).woke = true;
             });
           yield 1.4;
@@ -733,9 +735,9 @@ export const BOSSES = {
               f.own = b;
               l.push(f);
             }
-            G.fx.shards(x, 1.5, z, 14, 5);
           }
           b.away = false;
+          b.arrive({ time: 0.55, hue: 'cold', air: true });
           b.aura = 0.9;
           b.mode = 'face';
           for (let i = 0; i < (low ? 6 : 5); i++) {
@@ -858,15 +860,16 @@ export const BOSSES = {
       }
     },
     *blink(b, stay) {
+      vanish(b.x, b.z, { r: 1.2, top: 4, hue: 'cold' });
       G.fx.shards(b.x, 1.5, b.z, 18, 6);
-      G.fx.smoke(b.x, 1, b.z, '#a8c8e0', 6, 0.8, 1, 1, 0.4);
       b.away = true;
-      G.audio.cast('cold', 1.4, b.x, b.z);
-      yield 0.45;
+      yield stay ? 0.45 : 0.1;
       if (stay) return;
       const p = P(),
         h = R() * TAU,
         t = G.world.near(clamp(p.x + Math.cos(h) * 7, C().x - 14, C().x + 14), clamp(p.z + Math.sin(h) * 7, C().z - 14, C().z + 14));
+      appear(t.x, t.z, { r: 1.1, top: 4, time: 0.4, hue: 'cold', off: () => b.gone });
+      yield 0.4;
       b.x = t.x;
       b.z = t.z;
       G.fx.explode(b.x, b.z, 2, 'cold', { shake: 0.15 });
@@ -883,6 +886,7 @@ export const BOSSES = {
       b.x = x;
       b.z = z;
       b.away = false;
+      b.arrive({ time: 0.5, hue: 'cold', air: true });
       b.immune = true;
       b.mode = 'still';
       const n = b.storms > 1 ? 2 : 3,
@@ -1156,6 +1160,7 @@ export const BOSSES = {
       G.gfx.ripple(b.x, 1, b.z, 0.07);
       b.anim('roar', 1.6);
       yield 0.9;
+      vanish(b.x, b.z, { r: 1.6, top: 4, hue: 'shadow' });
       b.away = true;
       b.immune = true;
       const { x, z } = C(),
@@ -1201,6 +1206,7 @@ export const BOSSES = {
           h = R() * TAU,
           s = { x: p.x + Math.sin(h) * 9, z: p.z + Math.cos(h) * 9 },
           rot = h + Math.PI;
+        appear(s.x, s.z, { r: 1.3, top: 3.5, time: 0.85, hue: 'holy', off: () => done });
         warn({ kind: LINE, x: s.x, z: s.z, r: 2.4, len: 18, rot, c: '#ffb040' }, 0.85, () => {
           zone({
             life: 0.5,
@@ -1221,7 +1227,9 @@ export const BOSSES = {
                 }
             },
             end() {
-              if (!done) b.away = true;
+              if (done) return;
+              b.away = true;
+              vanish(b.x, b.z, { r: 1.3, top: 3.5, hue: 'shadow' });
             },
           });
           G.audio.whoosh(0.5, s.x, s.z);
@@ -1305,6 +1313,7 @@ Foe.prototype.playOn = function (dt) {
   }
 };
 
+const ARRIVE = { stag: 'poison', choir: 'poison', forge: 'fire', widow: 'cold', unlit: 'holy' };
 const LIGHT = { stag: '#a8e0b0', choir: '#a0ffd0', forge: '#ff9050', widow: '#b0d8ff', unlit: '#ffd080' };
 
 export class Boss extends Foe {
@@ -1318,6 +1327,7 @@ export class Boss extends Foe {
     this.dmg = foeDmg(lvl) * d.dmg;
     this.mode = 'face';
     this.wake = 2.4;
+    this.fade = 1;
     this.woke = true;
     this.rot = angTo(this, G.player);
     this.speed = d.speed;
@@ -1344,10 +1354,17 @@ export class Boss extends Foe {
     this.playOn(dt);
     if (this.wake > 0) {
       this.wake -= dt;
+      if (!this.came) {
+        this.came = true;
+        this.arrive({ time: 1, r: this.r * 1.3, hue: ARRIVE[this.id] });
+        G.gfx.shake(0.4);
+        return;
+      }
       if (this.wake < 1.7 && !this.roared) {
         this.roared = true;
         this.anim('roar', 1.7);
         G.audio.roar(0.6, this.x, this.z);
+        G.audio.voice(this.id, 'wake', this.x, this.z);
         G.gfx.shake(0.6);
         G.gfx.ripple(this.x, 2, this.z, 0.05);
       }

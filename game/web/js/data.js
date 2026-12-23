@@ -1,4 +1,5 @@
-import { R, clamp, weighted } from './util.js';
+import { itemMods, makeItem, RUNE_TRAITS } from './gear.js';
+import { PATHS, PATH_LAYOUT, SECRETS } from './paths.js';
 
 export const VERSION = 1;
 export const MAX_LEVEL = 60;
@@ -143,289 +144,13 @@ export const FAUNA = {
 
 export const xpFor = (l) => Math.round((11 + 6.5 * Math.pow(l, 1.08)) * (6 + 2.2 * l));
 export const foeXp = (l) => 6 + 2.2 * l;
-export const foeLife = (l) => 30 * (1 + 0.32 * (l - 1) + 0.055 * (l - 1) ** 2) * (l > 35 ? 1.06 ** (l - 35) : 1);
-export const foeDmg = (l) => 6.5 * (1 + 0.2 * (l - 1) + 0.014 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
-export const weaponDmg = (l) => 7 * (1 + 0.2 * (l - 1) + 0.012 * (l - 1) ** 2);
+export const foeLife = (l) => 30 * (1 + 0.28 * (l - 1) + 0.034 * (l - 1) ** 2) * (l > 35 ? 1.06 ** (l - 35) : 1);
+export const foeDmg = (l) => 6.3 * (1 + 0.155 * (l - 1) + 0.0072 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
+const weaponDmg = (l) => 7 * (1 + 0.2 * (l - 1) + 0.012 * (l - 1) ** 2);
 
-// Items ----------------------------------------------------------------------
-export const SLOTS = { weapon: 'Weapon', helm: 'Helm', chest: 'Chest', gloves: 'Gloves', boots: 'Boots', amulet: 'Amulet', ring: 'Ring' };
-const WEAPON = {
-  warden: ['Rusted Maul', 'Bell Hammer', 'Anvilhead', 'Gravebreaker', 'Sunfall Maul'],
-  stalker: ['Bent Bow', 'Yew Longbow', 'Hornbow', 'Wraithstring', 'Eclipse Bow'],
-  cinder: ['Charred Staff', 'Coalheart Staff', 'Ember Crook', 'Pyre Sceptre', 'Dawnless Staff'],
-  grave: ['Worn Sickle', 'Bone Scythe', "Mourner's Hook", 'Tithe Scythe', 'Hollow Reaper'],
-};
-const BASES = {
-  helm: [['Leather Hood', 'Iron Casque', 'Horned Helm', 'Frosted Visage', 'Crown of Ash'], 'armour', 4],
-  chest: [['Patched Coat', 'Chain Hauberk', 'Lamellar Plate', 'Wardweave Robe', 'Eclipse Plate'], 'armour', 9],
-  gloves: [['Rag Wraps', 'Studded Gloves', 'Plated Grips', 'Rimed Gauntlets', 'Voidhide Gloves'], 'armour', 3],
-  boots: [['Worn Boots', 'Trail Boots', 'Iron Greaves', 'Frostwalkers', 'Umbral Treads'], 'move', 4],
-  amulet: [['Tin Locket', 'Jade Eye', 'Amber Tear', 'Moonstone Pendant', 'Sunshard'], 'regen', 0.8],
-  ring: [['Copper Band', 'Silver Loop', 'Garnet Ring', 'Opal Ring', 'Eventide Band'], 'dmg', 5],
-};
-/** [stat, slots, base, gain per level, prefix or suffix words, weight] */
-const AFFIX = [
-  ['wdmg', 'weapon', 1.4, 0.55, 'Jagged', 6],
-  ['dmg', 'weapon,ring,amulet,gloves', 6, 0.9, 'Cruel', 6],
-  ['phys', 'weapon,ring,gloves', 8, 1.2, 'Heavy', 3],
-  ['fire', 'weapon,ring,amulet', 8, 1.2, 'Smouldering', 3],
-  ['cold', 'weapon,ring,amulet', 8, 1.2, 'Rimed', 3],
-  ['light', 'weapon,ring,amulet', 8, 1.2, 'Crackling', 3],
-  ['shadow', 'weapon,ring,amulet', 8, 1.2, 'Umbral', 3],
-  ['minion', 'weapon,helm,amulet', 8, 1.2, 'Commanding', 2],
-  ['life', 'helm,chest,gloves,boots,ring,amulet', 7, 2.0, 'Hale', 8],
-  ['lifeP', 'chest,amulet', 3, 0.16, 'Vital', 2],
-  ['mana', 'helm,ring,amulet,weapon', 6, 1.0, 'Lucid', 4],
-  ['ward', 'helm,chest,gloves,amulet', 6, 1.6, 'Warding', 4],
-  ['armour', 'helm,chest,gloves,boots', 5, 1.7, 'Stout', 5],
-  ['resAll', 'chest,ring,amulet', 3, 0.22, 'Prismatic', 2],
-  ['fireR', 'helm,chest,gloves,boots,ring', 6, 0.55, 'of Embers', 3],
-  ['coldR', 'helm,chest,gloves,boots,ring', 6, 0.55, 'of Thaw', 3],
-  ['lightR', 'helm,chest,gloves,boots,ring', 6, 0.55, 'of Grounding', 3],
-  ['shadowR', 'helm,chest,gloves,boots,ring', 6, 0.55, 'of Dawn', 3],
-  ['crit', 'weapon,gloves,amulet,ring', 1.5, 0.1, 'of Precision', 4],
-  ['critM', 'weapon,amulet,gloves', 9, 0.7, 'of Ruin', 4],
-  ['speed', 'weapon,gloves,ring', 4, 0.22, 'of Haste', 4],
-  ['move', 'boots', 4, 0.28, 'of the Hare', 8],
-  ['area', 'weapon,helm,amulet', 5, 0.35, 'of Reach', 2],
-  ['cdr', 'helm,amulet,boots', 4, 0.28, 'of Echoes', 3],
-  ['leech', 'weapon,ring,gloves', 0.6, 0.025, 'of the Leech', 2],
-  ['kill', 'weapon,ring', 2, 0.35, 'of Feasting', 3],
-  ['regen', 'chest,ring,amulet,helm', 0.8, 0.22, 'of Mending', 4],
-  ['manaR', 'ring,amulet,helm', 8, 0.7, 'of Focus', 3],
-  ['stun', 'weapon,gloves', 10, 0.8, 'of Thunder', 2],
-  ['ail', 'weapon,amulet', 8, 0.8, 'of Torment', 2],
-  ['find', 'ring,boots,amulet', 5, 0.35, 'of Fortune', 2],
-  ['flask', 'chest,boots', 8, 0.7, 'of the Vintner', 2],
-];
-export const RARITY = [
-  { n: 'Common', c: '#c8c8c0' },
-  { n: 'Magic', c: '#7a9cff' },
-  { n: 'Rare', c: '#ffd75c' },
-  { n: 'Unique', c: '#ff8a3c' },
-];
-/** Named items. `f` switches on a special rule. */
-export const UNIQUES = [
-  {
-    id: 'antler',
-    name: "Hollowhorn's Crown",
-    slot: 'helm',
-    boss: 'stag',
-    mods: { life: 1.6, stun: 1.5, armour: 2 },
-    f: 'roots',
-    text: 'Your critical hits call roots from the ground',
-  },
-  {
-    id: 'hoof',
-    name: 'Stagstride',
-    slot: 'boots',
-    boss: 'stag',
-    mods: { move: 1.7, life: 1.2 },
-    f: 'longroll',
-    text: 'Your dodge carries you much further and knocks enemies over',
-  },
-  {
-    id: 'hymn',
-    name: 'The Last Verse',
-    slot: 'amulet',
-    boss: 'choir',
-    mods: { cdr: 1.6, mana: 1.8, shadow: 1.5 },
-    f: 'echo',
-    text: 'Every fourth skill you use is repeated for free',
-  },
-  {
-    id: 'jaw',
-    name: "Chorister's Jaw",
-    slot: 'ring',
-    boss: 'choir',
-    mods: { crit: 1.5, minion: 1.8, kill: 2 },
-    f: 'wisps',
-    text: 'Kills release a wisp that hunts another enemy',
-  },
-  {
-    id: 'core',
-    name: 'Everburning Core',
-    slot: 'chest',
-    boss: 'forge',
-    mods: { lifeP: 1.8, fire: 2, fireR: 2.2 },
-    f: 'burnaura',
-    text: 'You burn everything near you',
-  },
-  {
-    id: 'grip',
-    name: 'Tongs of the Forge',
-    slot: 'gloves',
-    boss: 'forge',
-    mods: { speed: 1.6, critM: 1.8, dmg: 1.4 },
-    f: 'exploders',
-    text: 'Burning enemies explode when they die',
-  },
-  {
-    id: 'veil',
-    name: "The Widow's Veil",
-    slot: 'helm',
-    boss: 'widow',
-    mods: { ward: 2.4, cold: 2, coldR: 2 },
-    f: 'frostward',
-    text: 'When your ward breaks, a frost nova freezes everything around you',
-  },
-  {
-    id: 'vow',
-    name: 'Broken Vow',
-    slot: 'ring',
-    boss: 'widow',
-    mods: { critM: 2.2, cold: 1.8, leech: 1.3 },
-    f: 'shatterer',
-    text: 'You deal 60% more damage to chilled and frozen enemies',
-  },
-  {
-    id: 'dawn',
-    name: 'What Was the Sun',
-    slot: 'amulet',
-    boss: 'unlit',
-    mods: { dmg: 2.4, area: 2, resAll: 2 },
-    f: 'orbitals',
-    text: 'Three small suns circle you and burn what they touch',
-  },
-  {
-    id: 'dusk',
-    name: 'Mantle of the Unlit',
-    slot: 'chest',
-    boss: 'unlit',
-    mods: { life: 2.2, ward: 2.2, move: 1 },
-    f: 'secondlife',
-    text: 'Once every 60 seconds, a killing blow heals you instead',
-  },
-];
-let uid = Date.now() % 1e9;
-const roll = (a, il, k = 1) => {
-  const v = (a[2] + a[3] * il) * R.range(0.72, 1.1) * k;
-  return ['leech', 'regen', 'crit'].includes(a[0]) ? Math.max(0.1, Math.round(v * 10) / 10) : Math.max(1, Math.round(v));
-};
-export function makeItem(il, o = {}) {
-  il = clamp(Math.round(il), 1, 80);
-  const slot =
-      o.slot ||
-      weighted([
-        ['weapon', 5],
-        ['helm', 3],
-        ['chest', 3],
-        ['gloves', 3],
-        ['boots', 3],
-        ['amulet', 2],
-        ['ring', 3],
-      ]),
-    tier = clamp(Math.floor((il - 1) / 7), 0, 4);
-  const it = {
-    id: (++uid).toString(36),
-    slot,
-    il,
-    rar:
-      o.rar ??
-      weighted([
-        [0, 50],
-        [1, 36],
-        [2, 12 + (o.luck || 0)],
-      ]),
-    mods: {},
-  };
-  if (o.unique) {
-    const u = o.unique;
-    it.slot = u.slot;
-    it.rar = 3;
-    it.name = u.name;
-    it.u = u.id;
-    it.f = u.f;
-    for (const k in u.mods)
-      it.mods[k] = roll(
-        AFFIX.find((a) => a[0] === k),
-        il,
-        u.mods[k],
-      );
-  }
-  if (it.slot === 'weapon') {
-    it.cls = o.cls || R.pick(Object.keys(CLASSES));
-    it.base = WEAPON[it.cls][tier];
-    it.dmg = Math.round(weaponDmg(il) * R.range(0.92, 1.12) * [1, 1.05, 1.1, 1.2][it.rar]);
-  } else {
-    const [names, k, v] = BASES[it.slot];
-    it.base = names[tier];
-    it.imp = [
-      k,
-      k === 'regen'
-        ? Math.round((v + il * 0.12) * 10) / 10
-        : k === 'move'
-          ? v + tier * 2
-          : k === 'dmg'
-            ? v + Math.round(il * 0.4)
-            : Math.round(v * (1 + il * 0.32) * R.range(0.9, 1.1)),
-    ];
-  }
-  if (it.rar < 3) {
-    const n = [0, R.int(1, 2), R.int(3, 5), 0][it.rar],
-      names = [];
-    for (let i = 0; i < n; i++) addMod(it, names);
-    it.name =
-      it.rar === 2
-        ? `${R.pick(['Grim', 'Hollow', 'Ashen', 'Raven', 'Doom', 'Widow', 'Storm', 'Bone', 'Ember', 'Night', 'Gale', 'Sorrow'])} ${R.pick({ weapon: ['Bane', 'Call', 'Song', 'Bite', 'Wrath'], helm: ['Gaze', 'Brow', 'Crest'], chest: ['Shell', 'Shroud', 'Hide'], gloves: ['Grasp', 'Touch', 'Fist'], boots: ['Step', 'March', 'Trail'], amulet: ['Heart', 'Charm', 'Oath'], ring: ['Loop', 'Whorl', 'Knot'] }[it.slot])}`
-        : it.rar === 1
-          ? `${names.find((x) => !x.startsWith('of')) || ''} ${it.base} ${names.find((x) => x.startsWith('of')) || ''}`.trim()
-          : it.base;
-  }
-  return it;
-}
-function addMod(it, names = []) {
-  const l = AFFIX.filter((a) => a[1].split(',').includes(it.slot) && !(a[0] in it.mods));
-  if (!l.length) return;
-  const a = weighted(l.map((x) => [x, x[5]]));
-  it.mods[a[0]] = roll(a, it.il);
-  names.push(a[4]);
-}
-/** The smith's work. Costs embers. */
-export const CRAFT = {
-  reforge: {
-    name: 'Reforge',
-    text: 'Rolls all its properties again',
-    cost: (i) => 8 + i.il * 2,
-    ok: (i) => i.rar > 0 && i.rar < 3,
-    run: (i) => {
-      const n = Object.keys(i.mods).length;
-      i.mods = {};
-      for (let k = 0; k < n; k++) addMod(i);
-    },
-  },
-  temper: {
-    name: 'Temper',
-    text: 'Raises it one rarity and adds properties',
-    cost: (i) => 20 + i.il * (i.rar ? 7 : 2),
-    ok: (i) => i.rar < 2,
-    run: (i) => {
-      i.rar++;
-      const n = i.rar === 1 ? 2 : 4;
-      while (Object.keys(i.mods).length < n) addMod(i);
-      if (i.rar === 2) i.name = `${R.pick(['Tempered', 'Oathbound', 'Kindled', 'Blackened'])} ${i.base}`;
-    },
-  },
-  hone: {
-    name: 'Hone',
-    text: 'Raises its level by 2, up to your own level',
-    cost: (i) => 14 + i.il * 5,
-    ok: (i, l) => i.il < l,
-    run: (i, l) => {
-      const to = Math.min(l, i.il + 2),
-        k = to / i.il;
-      if (i.dmg) i.dmg = Math.max(i.dmg + 1, Math.round((i.dmg * weaponDmg(to)) / weaponDmg(i.il)));
-      const g = 1 + (k - 1) * 0.6;
-      for (const m in i.mods) {
-        const v = i.mods[m] * g;
-        i.mods[m] = i.mods[m] % 1 || v < 3 ? Math.round(v * 10) / 10 : Math.ceil(v);
-      }
-      if (i.imp && i.imp[0] === 'armour') i.imp[1] = Math.ceil(i.imp[1] * k);
-      i.il = to;
-    },
-  },
-};
-export const salvage = (i) => Math.round([2, 6, 16, 60][i.rar] * (1 + i.il * 0.08));
+export * from './gear.js';
+export { PATHS, SECRETS };
+export { weaponDmg };
 
 // The tree ---------------------------------------------------------------------
 /** Four wings, one for each class, joined by bridges. Each small node gives a
@@ -581,7 +306,7 @@ const LAYOUT = [
   ['r3', 452, 17, 'm', 'K1'],
   ['r4', 482, 8, 'm', 'r3'],
   ['K2', 520, -2, 'skill', 'l4,r4'],
-  ['M2', 556, 6, 'mut', 'K2'],
+  ['M2', 582, 0, 'mut', 'K2'],
   ['o1', 566, -9, 'o', 'K2'],
   ['o2', 608, -16, 'o', 'o1'],
   ['B1', 655, -22, 'big', 'o2'],
@@ -615,10 +340,28 @@ export const SKILL_HOME = {};
     ang = (c) => CLASSES[c].angle;
   for (const c in WING) {
     const w = WING[c];
-    TREE[c + '.S'] = { id: c + '.S', kind: 'start', cls: c, x: Math.cos(ang(c)) * 82, y: -Math.sin(ang(c)) * 82, link: [], name: CLASSES[c].name };
+    TREE[c + '.S'] = {
+      id: c + '.S',
+      kind: 'start',
+      cls: c,
+      x: Math.cos(ang(c)) * 82,
+      y: -Math.sin(ang(c)) * 82,
+      link: [],
+      name: CLASSES[c].name,
+      hue: CLASSES[c].hue,
+    };
     for (const [id, d, a, kind, links] of LAYOUT) {
       const th = ang(c) - (a * Math.PI) / 180,
-        n = { id: `${c}.${id}`, cls: c, x: Math.cos(th) * d, y: -Math.sin(th) * d, link: links.split(',').map((l) => `${c}.${l}`), kind, mods: {} };
+        n = {
+          id: `${c}.${id}`,
+          cls: c,
+          hue: CLASSES[c].hue,
+          x: Math.cos(th) * d,
+          y: -Math.sin(th) * d,
+          link: links.split(',').map((l) => `${c}.${l}`),
+          kind,
+          mods: {},
+        };
       if (w.small[kind]) {
         n.mods = w.small[kind];
         n.rune = RUNE[c][kind];
@@ -650,6 +393,45 @@ export const SKILL_HOME = {};
     TREE[c + '.b2'].link.push(next + '.K1');
     TREE[c + '.c2'].link.push(prev + '.B1');
   });
+  // The paths between the wings.
+  for (const c in PATHS) {
+    const w = PATHS[c],
+      [first, other] = w.between;
+    w.angle = ang(first) + Math.PI / 4;
+    for (const [id, d, a, kind, links] of PATH_LAYOUT) {
+      const th = w.angle - (a * Math.PI) / 180,
+        n = { id: `${c}.${id}`, cls: c, hue: w.hue, x: Math.cos(th) * d, y: -Math.sin(th) * d, kind, mods: {} };
+      n.link = links.split(',').map((l) => (l[0] === '<' ? `${first}.${l.slice(1)}` : l[0] === '>' ? `${other}.${l.slice(1)}` : `${c}.${l}`));
+      if (w.small[kind]) Object.assign(n, { mods: w.small[kind], rune: w.runes[kind], kind: 'small' });
+      else if (kind === 'big') Object.assign(n, { name: w.big[0], mods: w.big[1], text: w.big[2], rune: w.runes.big });
+      else if (kind === 'key') Object.assign(n, { name: w.key[0], f: w.key[1], rule: w.key[2], rune: w.runes.key });
+      else {
+        const s = w.skills[+id[1]];
+        if (kind === 'skill') {
+          n.skill = s;
+          SKILL_HOME[s] = n.id;
+        } else Object.assign(n, { name: w.mut[s][0], rule: w.mut[s][1], f: 'm:' + s, of: s, rune: TURN[+id[1]] });
+      }
+      TREE[n.id] = n;
+    }
+  }
+  // Hidden stones. Each knows what must be lit before it shows.
+  for (const c in SECRETS) {
+    const w = SECRETS[c],
+      hue = TREE[`${c}.${w.from}`].hue,
+      base = PATHS[c]?.angle ?? ang(c);
+    w.need = w.need.map((n) => `${c}.${n}`);
+    let last = `${c}.${w.from}`;
+    w.at.forEach(([d, a], i) => {
+      const th = base - (a * Math.PI) / 180,
+        end = i === w.at.length - 1,
+        n = { id: `${c}.z${i}`, cls: c, hue, secret: c, need: w.need, x: Math.cos(th) * d, y: -Math.sin(th) * d, link: [last], mods: {} };
+      if (end) Object.assign(n, { kind: 'key', name: w.key[0], f: w.key[1], rule: w.key[2], rune: w.key[3] });
+      else Object.assign(n, { kind: 'small', mods: w.small, rune: w.rune });
+      TREE[n.id] = n;
+      last = w.goal = n.id;
+    });
+  }
   for (const n of Object.values(TREE)) for (const l of n.link) if (!TREE[l].link.includes(n.id)) TREE[l].link.push(n.id);
 }
 
@@ -671,9 +453,9 @@ export function sheet(ch) {
   for (const k in ch.eq) {
     const i = ch.eq[k];
     if (!i) continue;
-    add(i.mods);
-    if (i.imp) s[i.imp[0]] += i.imp[1];
+    add(itemMods(i));
     if (i.dmg) w = i.dmg;
+    if (RUNE_TRAITS[i.rune]) f.add('r:' + i.rune);
     if (i.f) f.add(i.f);
   }
   const l = ch.lvl - 1,
@@ -681,6 +463,7 @@ export function sheet(ch) {
   o.life = (c.base.life + c.grow.life * l + s.life) * (1 + s.lifeP / 100);
   o.mana = (c.base.mana + c.grow.mana * l + s.mana) * (1 + s.manaP / 100);
   o.ward = s.ward * (1 + s.wardP / 100);
+  if (f.has('red')) o.ward = 0;
   if (f.has('glass')) o.life *= 0.65;
   if (f.has('lich')) {
     o.life *= 0.5;
@@ -718,6 +501,9 @@ export function newChar(cls, name) {
     inv: [],
     eq: { weapon: w },
     embers: 0,
+    runes: {},
+    gems: {},
+    hearts: 0,
     beacons: [],
     best: 0,
     deep: 0,
@@ -729,12 +515,15 @@ export function newChar(cls, name) {
     made: Date.now(),
   };
 }
+/** Whether a hidden stone shows itself yet. Everything else always does. */
+export const shown = (ch, id) => !TREE[id].need || TREE[id].need.every((n) => ch.nodes.includes(n));
 /** Whether every taken node still connects to the start without `skip`. */
 export function connected(ch, skip) {
   const has = new Set(ch.nodes.filter((n) => n !== skip)),
     s = ch.cls + '.S',
     seen = new Set([s]),
     q = [s];
+  for (const id of has) if (TREE[id].need?.includes(skip)) return false;
   while (q.length)
     for (const l of TREE[q.pop()].link)
       if (has.has(l) && !seen.has(l)) {
@@ -745,5 +534,5 @@ export function connected(ch, skip) {
 }
 export const canTake = (ch, id) => {
   const n = TREE[id];
-  return !ch.nodes.includes(id) && n.kind !== 'start' && n.link.some((l) => ch.nodes.includes(l));
+  return !ch.nodes.includes(id) && n.kind !== 'start' && shown(ch, id) && n.link.some((l) => ch.nodes.includes(l));
 };

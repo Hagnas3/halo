@@ -2,6 +2,7 @@ import * as T from '../lib/three.js';
 import { geo } from './geo.js';
 import { clamp, smooth } from './util.js';
 import { matter } from './gfx.js';
+import { outfit, outfitKey } from './outfit.js';
 
 const PI = Math.PI;
 /** Poses over an action, 0 to 1. The blow lands at 0.5. Each entry:
@@ -74,6 +75,21 @@ const ACT = {
     [0.45, { armL: [-1.55, 0.1, 0], armR: [-1.5, -0.4, 0], foreR: [-2.1], torso: [0, 1, 0], head: [0, -0.9, 0] }],
     [0.55, { armL: [-1.55, 0.1, 0], armR: [-1.1, -0.9, 0], foreR: [-1.3], torso: [0, 1.05, 0], head: [0, -0.95, 0] }],
     [1, {}],
+  ],
+  // Standing for a portrait, with the weapon held up at the side.
+  show: [
+    [0, { armR: [0.15, 0, -0.32], foreR: [-1.3, -0.62, 0], armL: [0, 0, 0.12] }],
+    [1, { armR: [0.15, 0, -0.32], foreR: [-1.3, -0.62, 0], armL: [0, 0, 0.12] }],
+  ],
+  showL: [
+    [0, { armL: [0.15, 0, 0.34], foreL: [-1.3, 0.62, 0] }],
+    [1, { armL: [0.15, 0, 0.34], foreL: [-1.3, 0.62, 0] }],
+  ],
+  tinker: [
+    [0, { armR: [-1.1, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.7], foreL: [-0.8], torso: [0.3, 0, 0], head: [0.25] }],
+    [0.4, { armR: [-1.45, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-1.1], foreL: [-0.8], torso: [0.25, 0, 0], head: [0.25] }],
+    [0.5, { armR: [-1.0, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.6], foreL: [-0.8], torso: [0.34, 0, 0], head: [0.32] }],
+    [1, { armR: [-1.1, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.7], foreL: [-0.8], torso: [0.3, 0, 0], head: [0.25] }],
   ],
   roar: [
     [0, {}],
@@ -267,6 +283,50 @@ function limbs(d, o) {
 const HAND = (k = 1) => [0, -0.38 * k, 0.03];
 
 const HEROES = {
+  // Dvalin, short and broad, with a glass before one eye.
+  dwarf: () =>
+    limbs(
+      {
+        hips: geo((g) =>
+          g
+            .box(0.5, 0.28, 0.36, { c: '#3a2e34' })
+            .box(0.54, 0.1, 0.4, { p: [0, 0.1, 0], c: '#c89a40' })
+            .box(0.36, 0.44, 0.05, { p: [0, -0.2, 0.18], c: '#6a4a2c' }),
+        ),
+        torso: geo((g) => {
+          g.box(0.56, 0.5, 0.4, { p: [0, 0.27, 0], c: '#33405c', c2: '#54688c', taper: 1.1 }).box(0.36, 0.44, 0.05, {
+            p: [0, 0.22, 0.21],
+            c: '#6a4a2c',
+          });
+          g.mirror((s) => g.sph(0.15, { p: [s * 0.36, 0.48, 0], c: '#54688c' }));
+          ['#e8384a', '#4a80ff', '#40c868'].forEach((c, i) => g.sph(0.035, { p: [-0.1 + i * 0.1, 0.38, 0.245], c, glow: 2, d: 0 }));
+        }),
+        head: geo((g) => {
+          g.sph(0.17, { p: [0, 0.12, 0], c: '#cc9470' })
+            .sph(0.05, { p: [0, 0.1, 0.17], c: '#c07858' })
+            .loft(
+              [
+                [0, 0.05, 0.1, 0.17],
+                [0, -0.18, 0.17, 0.14],
+                [0, -0.45, 0.15, 0.03],
+              ],
+              { c: '#d8d4cc', c2: '#a89c90' },
+            )
+            .cyl(0.12, 0.19, 0.16, { p: [0, 0.26, -0.02], c: '#7a3040', c2: '#a84858' })
+            .tor(0.045, 0.014, { p: [0.065, 0.15, 0.16], c: '#e0b850', seg: 9 })
+            .sph(0.032, { p: [0.065, 0.15, 0.165], c: '#a0e0ff', glow: 2 });
+          g.mirror((s) => g.tor(0.03, 0.012, { p: [s * 0.07, -0.3, 0.2], r: [PI / 2, 0, 0], c: '#e0b850', seg: 7 }));
+        }),
+        foreR: geo((g) =>
+          g
+            .cyl(0.085, 0.07, 0.34, { p: [0, -0.16, 0], c: '#54688c' })
+            .box(0.12, 0.12, 0.13, { p: [0, -0.37, 0.01], c: '#cc9470' })
+            .cyl(0.016, 0.016, 0.3, { p: [0, -0.4, 0.14], r: [PI / 2, 0, 0], c: '#6a4a2c' })
+            .box(0.14, 0.06, 0.06, { p: [0, -0.4, 0.28], c: '#a8b0ba' }),
+        ),
+      },
+      { skin: '#3a2e34', cloth: '#33405c', t: 1.3 },
+    ),
   warden: () =>
     limbs(
       {
@@ -482,6 +542,64 @@ const claws = (g, y, c, n = 3, l = 0.16) => {
   for (let i = 0; i < n; i++) g.cone(0.022, l, { p: [(i - (n - 1) / 2) * 0.045, y, 0.05], r: [PI - 0.5, 0, 0], c, seg: 4 });
 };
 
+/** Things on four legs with teeth, in the given colours. */
+const hound = (h) => ({
+  bones: QBONES(0.42, 0.34, 0.16),
+  pose: (e, j) => quad(e, j, { stride: 0.95 }),
+  parts: () => {
+    const d = {
+      hips: geo((g) => {
+        g.loft(
+          [
+            [0, 0, -0.42, 0.1],
+            [0, 0.06, -0.1, 0.2],
+            [0, 0.08, 0.2, 0.22],
+            [0, 0.08, 0.4, 0.13],
+          ],
+          { c: h.a, c2: h.b, seg: 7, j: 0.03 },
+        );
+        for (let i = 0; i < 5; i++)
+          g.cone(0.045, 0.24, { p: [0, 0.28 - Math.abs(i - 2.5) * 0.02, -0.28 + i * 0.13], r: [-0.5, 0, 0], c: h.e, c2: h.g, seg: 4 });
+      }),
+      head: geo((g) => {
+        g.loft(
+          [
+            [0, 0, 0, 0.13],
+            [0, 0, 0.18, 0.12],
+            [0, -0.03, 0.36, 0.05],
+          ],
+          { c: h.d },
+        );
+        eyes(g, 0.075, 0.06, 0.2, h.i, 0.03);
+        g.mirror((s) => g.cone(0.045, 0.2, { p: [s * 0.09, 0.14, -0.02], r: [-0.6, 0, -s * 0.5], c: h.b }));
+        for (let i = 0; i < 4; i++) g.cone(0.014, 0.07, { p: [(i - 1.5) * 0.035, -0.07, 0.29], r: [PI, 0, 0], c: '#e8e0c8', seg: 4 });
+      }),
+      jaw: geo((g) => g.box(0.12, 0.04, 0.26, { p: [0, -0.03, 0.12], c: h.a, taper: 0.8 })),
+      tail: geo((g) =>
+        g.loft(
+          [
+            [0, 0, 0, 0.06],
+            [0, 0.05, -0.25, 0.04],
+            [0, 0.16, -0.5, 0.01],
+          ],
+          { c: h.b, seg: 5 },
+        ),
+      ),
+    };
+    for (const l of ['FL', 'FR', 'BL', 'BR'])
+      d['leg' + l] = geo((g) => {
+        g.loft(
+          [
+            [0, 0.02, 0, 0.075],
+            [0, -0.18, l[0] === 'B' ? 0.06 : -0.05, 0.045],
+            [0, -0.38, 0, 0.035],
+          ],
+          { c: h.a, seg: 5 },
+        ).box(0.08, 0.05, 0.14, { p: [0, -0.4, 0.04], c: h.e });
+      });
+    return d;
+  },
+});
 const FOES = {
   husk: {
     bones: BONES(1),
@@ -523,64 +641,8 @@ const FOES = {
       ),
   },
 
-  gnawer: {
-    bones: QBONES(0.42, 0.34, 0.16),
-    pose: (e, j) => quad(e, j, { stride: 0.95 }),
-    parts: () => {
-      const d = {
-        hips: geo((g) => {
-          g.loft(
-            [
-              [0, 0, -0.42, 0.1],
-              [0, 0.06, -0.1, 0.2],
-              [0, 0.08, 0.2, 0.22],
-              [0, 0.08, 0.4, 0.13],
-            ],
-            { c: '#4c3428', c2: '#33241c', seg: 7, j: 0.03 },
-          );
-          for (let i = 0; i < 5; i++)
-            g.cone(0.045, 0.24, { p: [0, 0.28 - Math.abs(i - 2.5) * 0.02, -0.28 + i * 0.13], r: [-0.5, 0, 0], c: '#17100c', c2: '#80604c', seg: 4 });
-        }),
-        head: geo((g) => {
-          g.loft(
-            [
-              [0, 0, 0, 0.13],
-              [0, 0, 0.18, 0.12],
-              [0, -0.03, 0.36, 0.05],
-            ],
-            { c: '#60443a' },
-          );
-          eyes(g, 0.075, 0.06, 0.2, '#ff4020', 0.03);
-          g.mirror((s) => g.cone(0.045, 0.2, { p: [s * 0.09, 0.14, -0.02], r: [-0.6, 0, -s * 0.5], c: '#33241c' }));
-          for (let i = 0; i < 4; i++) g.cone(0.014, 0.07, { p: [(i - 1.5) * 0.035, -0.07, 0.29], r: [PI, 0, 0], c: '#e8e0c8', seg: 4 });
-        }),
-        jaw: geo((g) => g.box(0.12, 0.04, 0.26, { p: [0, -0.03, 0.12], c: '#4c3428', taper: 0.8 })),
-        tail: geo((g) =>
-          g.loft(
-            [
-              [0, 0, 0, 0.06],
-              [0, 0.05, -0.25, 0.04],
-              [0, 0.16, -0.5, 0.01],
-            ],
-            { c: '#33241c', seg: 5 },
-          ),
-        ),
-      };
-      for (const l of ['FL', 'FR', 'BL', 'BR'])
-        d['leg' + l] = geo((g) => {
-          g.loft(
-            [
-              [0, 0.02, 0, 0.075],
-              [0, -0.18, l[0] === 'B' ? 0.06 : -0.05, 0.045],
-              [0, -0.38, 0, 0.035],
-            ],
-            { c: '#4c3428', seg: 5 },
-          ).box(0.08, 0.05, 0.14, { p: [0, -0.4, 0.04], c: '#17100c' });
-        });
-      return d;
-    },
-  },
-
+  gnawer: hound({ a: '#4c3428', b: '#33241c', d: '#60443a', e: '#17100c', g: '#80604c', i: '#ff4020' }),
+  wolf: hound({ a: '#8c9099', b: '#5c606c', d: '#a4a8b0', e: '#34363e', g: '#dce0e8', i: '#ffd040' }),
   archer: {
     bones: BONES(1.05, 0.9),
     pose: (e, j) => biped(e, j, { lean: 0.02 }),
@@ -1601,6 +1663,45 @@ const SHOTS = {
         seg: 4,
       });
   },
+  axe: (g) =>
+    g
+      .cyl(0.045, 0.05, 1.3, { c: '#7a5434', seg: 5 })
+      .box(0.2, 0.26, 0.09, { p: [0.1, 0.42, 0], c: '#565c68' })
+      .box(0.16, 0.46, 0.06, { p: [0.26, 0.4, 0], c: '#7c8694', c2: '#a0aab8' })
+      .box(0.05, 0.6, 0.05, { p: [0.36, 0.4, 0], c: '#ffd870', glow: 1.2 }),
+  spear: (g) =>
+    g
+      .cyl(0.035, 0.035, 2.2, { r: [PI / 2, 0, 0], c: '#701018', glow: 0.8, seg: 5 })
+      .cone(0.13, 0.7, { p: [0, 0, 1.35], r: [PI / 2, 0, 0], c: '#ff2c3c', c2: '#ffb0a0', glow: 3, seg: 4 })
+      .cone(0.07, 0.4, { p: [0, 0, -1.2], r: [-PI / 2, 0, 0], c: '#ff2c3c', glow: 2, seg: 4 }),
+  coil: (g) =>
+    g
+      .sph(0.5, { c: '#0c5c54', c2: '#30c8a8', d: 1, s: [1, 0.9, 1.25] })
+      .cone(0.14, 0.5, { p: [0, 0.52, -0.05], r: [-0.4, 0, 0], c: '#a0fff0', glow: 1.2, seg: 4 }),
+  maw: (g) => {
+    g.loft(
+      [
+        [0, 0, -0.5, 0.42],
+        [0, 0.12, 0.1, 0.5],
+        [0, 0.02, 0.7, 0.3],
+        [0, -0.05, 1.05, 0.14],
+      ],
+      { c: '#0c5c54', c2: '#40d8b8', seg: 7 },
+    ).loft(
+      [
+        [0, -0.3, 0, 0.26],
+        [0, -0.46, 0.6, 0.16],
+        [0, -0.5, 0.9, 0.07],
+      ],
+      { c: '#084038', seg: 6 },
+    );
+    eyes(g, 0.26, 0.28, 0.42, '#ffe060', 0.09, 5);
+    g.mirror((s) =>
+      g
+        .cone(0.05, 0.34, { p: [s * 0.13, -0.18, 0.85], r: [PI, 0, 0], c: '#f0f4e0', seg: 4 })
+        .cone(0.09, 0.6, { p: [s * 0.3, 0.45, -0.1], r: [-0.9, 0, -s * 0.4], c: '#a0fff0', glow: 1, seg: 4 }),
+    );
+  },
   pin: (g) =>
     g
       .cyl(0.035, 0.02, 1.9, { p: [0, 0.75, 0], c: '#505c78', seg: 5 })
@@ -1631,7 +1732,7 @@ class Rig {
         const m = new T.InstancedMesh(parts[n], mat, cap);
         m.geometry.setAttribute('iFx', this.fx);
         m.instanceColor = this.tint;
-        m.castShadow = m.receiveShadow = true;
+        m.castShadow = m.receiveShadow = !def.still;
         m.frustumCulled = false;
         m.count = 0;
         m.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -1724,6 +1825,23 @@ export class Rigs {
   }
   add(n, e) {
     this.get(n).add(e);
+  }
+  /** Gives the figure called `n` new clothes. */
+  dress(n, cls, eq, still) {
+    const key = outfitKey(cls, eq),
+      old = this.map.get(n);
+    if (old?.key === key) return;
+    if (old) {
+      for (const { m } of old.b)
+        if (m) {
+          this.scene.remove(m);
+          m.geometry.dispose();
+          m.dispose();
+        }
+    }
+    const r = new Rig(this.scene, { bones: BONES(1), pose: (e, j) => biped(e, j), parts: () => outfit(cls, eq), still }, this.mat, 2);
+    r.key = key;
+    this.map.set(n, r);
   }
   done() {
     for (const r of this.map.values()) r.done();

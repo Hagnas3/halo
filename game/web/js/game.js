@@ -8,23 +8,55 @@ import { Player } from './player.js';
 import { Boss, BOSSES } from './bosses.js';
 import { FOES, Turns, spawn } from './foes.js';
 import { after, foesIn, updateShots, updateZones } from './combat.js';
-import { CLASSES, FAUNA, RARITY, SLOTS, UNIQUES, ZONES, foeXp, makeItem, salvage } from './data.js';
+import {
+  CLASSES,
+  FAUNA,
+  RARITY,
+  SLOTS,
+  GEMS,
+  UNIQUES,
+  ZONES,
+  commonRunes,
+  fitOut,
+  foeXp,
+  gemKey,
+  gemName,
+  greatRunes,
+  makeItem,
+  runeName,
+  salvage,
+} from './data.js';
 import { GLOW } from './particles.js';
 import { Save } from './save.js';
 import { UI } from './ui.js';
-import { itemCanvas } from './sprites.js';
+import { gemCanvas, heartCanvas, itemCanvas, runeStone } from './sprites.js';
 import * as T from '../lib/three.js';
 
 const BAG = 40;
+/** Name, rank and picture of anything that can lie on the ground. */
+const faceOf = ({ item, rune, gem, heart }) =>
+  item
+    ? { name: item.name, rar: item.rar, pic: () => itemCanvas(item) }
+    : rune
+      ? {
+          name: `${greatRunes.includes(rune) ? 'Great rune' : 'Rune'} ${runeName(rune)}`,
+          rar: greatRunes.includes(rune) ? 3 : 1,
+          pic: () => runeStone(rune),
+        }
+      : gem
+        ? { name: gemName(gem), rar: 1, pic: () => gemCanvas(gem) }
+        : heart
+          ? { name: 'Boss heart', rar: 2, pic: heartCanvas }
+          : null;
 /** An item on the ground is its own little drawing, standing up. */
 const show = (d) => {
-    const t = new T.CanvasTexture(itemCanvas(d.item));
+    const t = new T.CanvasTexture(d.face.pic());
     t.magFilter = t.minFilter = T.NearestFilter;
     t.generateMipmaps = false;
     t.colorSpace = T.SRGBColorSpace;
     d.pic = new T.Sprite(new T.SpriteMaterial({ map: t, alphaTest: 0.5, transparent: false, color: new T.Color(1.5, 1.5, 1.5) }));
     d.pic.center.set(0.5, 0);
-    d.pic.scale.setScalar(0.95 + d.item.rar * 0.06);
+    d.pic.scale.setScalar((d.item ? 0.95 : 0.7) + d.face.rar * 0.06);
     G.gfx.scene.add(d.pic);
   },
   unshow = (d) => {
@@ -129,6 +161,7 @@ G.game = {
       this.spots = [
         { ...w.way, r: 3, name: 'The Waygate', key: 'Choose where to go', use: () => G.ui.open('map') },
         { ...w.smith, r: 2.8, name: 'Orla, the smith', key: 'Work on your gear', use: () => G.ui.open('smith') },
+        { ...w.gems, r: 2.8, name: 'Dvalin, the gem cutter', key: 'Set and cut gems', use: () => G.ui.open('gems') },
         { ...w.sage, r: 2.8, name: 'Emric, keeper of the fire', key: 'Talk', use: () => G.ui.open('sage') },
       ];
     }, ['Lastlight', G.player.ch.beacons.length ? `${G.player.ch.beacons.length} of 5 beacons burn` : 'The last fire in the world']);
@@ -186,7 +219,8 @@ G.game = {
             s.done = true;
             G.world.group.remove(m);
             G.fx.explode(n.x, n.z, 1.6, 'holy', { shake: 0.1 });
-            for (let i = 0; i < 4; i++) this.loot(n.x, n.z, 1);
+            for (let i = 0; i < 2; i++) this.loot(n.x, n.z, i ? 0 : 1);
+            if (R() < 0.6) this.gem(n.x, n.z);
             this.embers(n.x, n.z, 12);
           },
           off: (s) => s.done,
@@ -255,7 +289,7 @@ G.game = {
           el = tier < 0.15 ? (k === 0 ? 2 : 0) : tier < 0.33 ? 1 : 0;
         if (dead.has(id)) continue;
         const q = w.near(s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 5),
-          f = spawn(k < n ? main : side, q.x, q.z, run.lvl);
+          f = spawn(k < n ? main : side, q.x, q.z, run.lvl, { quiet: true });
         f.id = id;
         f.pack = pack;
         if (el) f.promote(el);
@@ -278,7 +312,6 @@ G.game = {
         after(i * 0.12, () => {
           const a = R() * TAU,
             q = G.world.near(s.x + Math.cos(a) * R.range(6, 9), s.z + Math.sin(a) * R.range(6, 9), 6);
-          G.fx.flames(q.x, 0.1, q.z, 0.6, 14, 'shadow', 1.2, 3);
           const f = spawn(weighted(fauna), q.x, q.z, run.lvl);
           f.woke = true;
           if (boss && i === 0) f.promote(2);
@@ -307,7 +340,7 @@ G.game = {
           if (!p.dead) G.ui.call('The flame went out. Try again.');
           return;
         }
-        for (const f of l) if (!f.gone && !f.away && dist(f, s) > 24) Object.assign(f, G.world.near(s.x + R.range(-8, 8), s.z + R.range(-8, 8)));
+        for (const f of l) if (!f.gone && !f.away && !f.coming && dist(f, s) > 24) f.jump(G.world.near(s.x + R.range(-8, 8), s.z + R.range(-8, 8)));
         const left = l.filter((f) => !f.gone).length;
         if (!second && t > 2 && (left <= 2 || t > 14)) {
           second = true;
@@ -331,7 +364,8 @@ G.game = {
     G.fx.embers(s.x, 1.6, s.z, 0.8, 90, 'fire', 7);
     G.gfx.flash = 0.25;
     G.audio.chime(4);
-    for (let i = 0; i < 3; i++) this.loot(s.x, s.z + 2.4, i ? 1 : 2);
+    for (let i = 0; i < 2; i++) this.loot(s.x, s.z + 2.4, i ? 0 : 1);
+    this.rune(s.x, s.z + 2.4);
     this.embers(s.x, s.z + 2, 14 + run.lvl);
     const n = run.lit.length;
     G.ui.call(n < 3 ? `${n} of 3 braziers burn. If you fall, you wake here.` : 'All three burn. The gate is open!', 4);
@@ -360,39 +394,50 @@ G.game = {
     }
     const luck = (1 + p.sheet.s.find / 100) * size;
     if (f.elite === 2) {
-      for (let i = 0; i < 2; i++) this.loot(f.x, f.z, 1);
-      if (R() < 0.35 * luck) this.loot(f.x, f.z, 2);
+      this.loot(f.x, f.z, R() < 0.55 * luck ? 1 : 0);
+      if (R() < 0.35 * luck) this.loot(f.x, f.z, 0);
+      if (R() < 0.3) this.rune(f.x, f.z);
+      if (R() < 0.3) this.gem(f.x, f.z);
       this.embers(f.x, f.z, 6);
-    } else if (R() < (f.elite ? 0.22 : 0.085) * luck) this.loot(f.x, f.z, 0);
+    } else {
+      if (R() < (f.elite ? 0.4 : 0.105) * luck) this.loot(f.x, f.z, 0);
+      if (R() < (f.elite ? 0.03 : 0.005) * size) this.rune(f.x, f.z);
+      if (R() < (f.elite ? 0.03 : 0.006) * size) this.gem(f.x, f.z);
+    }
     if (R() < 0.24 * size) this.embers(f.x, f.z, R.int(1, 3));
   },
+  /** tier 0: common, now and then magic. 1: magic. 2: rare, which only bosses leave behind. */
   loot(x, z, tier = 0, unique) {
     const c = G.player.ch,
-      luck = G.player.sheet.s.find / 4,
-      rar =
-        tier === 2
-          ? 2
-          : tier === 1
-            ? weighted([
-                [1, 62],
-                [2, 38 + luck],
-              ])
-            : undefined,
-      it = makeItem(this.level + (tier ? 1 : 0), { rar, luck, unique, cls: R() < 0.7 ? c.cls : undefined });
+      it = makeItem(this.level + (tier ? 1 : 0), {
+        rar: tier || undefined,
+        luck: G.player.sheet.s.find / 4,
+        unique,
+        cls: R() < 0.7 ? c.cls : undefined,
+      });
     this.drop({ item: it }, x, z);
     if (it.rar >= 2) G.audio.drop(it.rar);
+  },
+  rune(x, z, great) {
+    this.drop({ rune: R.pick(great ? greatRunes : commonRunes) }, x, z);
+    if (great) G.audio.drop(3);
+  },
+  gem(x, z, up = 0) {
+    const g = 1 + up + (this.level > 13 && R() < 0.3 ? 1 : 0) + (this.level > 26 && R() < 0.3 ? 1 : 0);
+    this.drop({ gem: gemKey(R.pick(Object.keys(GEMS)), Math.min(5, g)) }, x, z);
   },
   embers(x, z, n) {
     this.drop({ embers: n }, x, z);
   },
   drop(d, x, z) {
     // Items land apart from each other, so that each one can be seen and picked up.
+    d.face = faceOf(d);
     let q;
     for (let i = 0; i < 30; i++) {
       const a = R() * TAU,
         r = R.range(0.6, 1.6 + i * 0.13);
       q = G.world.near(x + Math.cos(a) * r, z + Math.sin(a) * r, 4);
-      if (!d.item || !G.drops.some((o) => o.item && !o.done && Math.hypot(o.tx - q.x, o.tz - q.z) < 1.7)) break;
+      if (!d.face || !G.drops.some((o) => o.face && !o.done && Math.hypot(o.tx - q.x, o.tz - q.z) < 1.7)) break;
     }
     G.drops.push({ ...d, x, z, tx: q.x, tz: q.z, t: 0 });
   },
@@ -403,6 +448,15 @@ G.game = {
       d.done = true;
       G.fx.burst(d.x, 0.6, d.z, 'fire', 6, 3);
       G.audio.ui(1);
+      return;
+    }
+    if (!d.item) {
+      if (d.rune) c.runes[d.rune] = (c.runes[d.rune] || 0) + 1;
+      if (d.gem) c.gems[d.gem] = (c.gems[d.gem] || 0) + 1;
+      if (d.heart) c.hearts++;
+      d.done = true;
+      G.audio.drop(d.face.rar);
+      G.ui.got(d.face);
       return;
     }
     if (c.inv.length >= BAG) {
@@ -416,7 +470,7 @@ G.game = {
     d.item.fresh = true;
     d.done = true;
     G.audio.drop(d.item.rar);
-    G.ui.got(d.item);
+    G.ui.got(d.face);
     if (!c.eq[d.item.slot] && (d.item.slot !== 'weapon' || d.item.cls === c.cls)) {
       this.equip(d.item, true);
     }
@@ -444,6 +498,8 @@ G.game = {
       if (i >= 0) {
         c.inv.splice(i, 1);
         n += salvage(it);
+        // Gems are never lost.
+        for (const g of it.sok || []) if (g) c.gems[g] = (c.gems[g] || 0) + 1;
       }
     }
     c.embers += n;
@@ -481,11 +537,17 @@ G.game = {
       G.gfx.ripple(b.x, 1, b.z, 0.09);
       G.fx.embers(b.x, 1, b.z, 2, 160, 'holy', 9);
       G.audio.level_up();
-      for (let i = 0; i < 6; i++) this.loot(b.x, b.z, i < 2 ? 2 : 1);
       this.embers(b.x, b.z, 40 + run.lvl * 3);
       const own = UNIQUES.filter((u) => u.boss === b.id),
         first = !run.deep && !c.beacons.includes(run.id);
-      if (first || R() < 0.3) this.loot(b.x, b.z, 0, R.pick(own));
+      this.loot(b.x, b.z, 2);
+      if (first || R() < 0.4 + run.deep * 0.01) this.loot(b.x, b.z, 2);
+      for (let i = 0; i < 2; i++) this.loot(b.x, b.z, 1);
+      if (R() < (first ? 0.35 : 0.1 + Math.min(0.1, run.deep * 0.005))) this.loot(b.x, b.z, 0, R.pick(own));
+      this.drop({ heart: true }, b.x, b.z);
+      if (first || R() < 0.45) this.rune(b.x, b.z, true);
+      this.rune(b.x, b.z);
+      for (let i = 0; i < 2; i++) this.gem(b.x, b.z, 1);
     });
     p.xp(foeXp(b.lvl) * 45);
     c.kills++;
@@ -540,6 +602,7 @@ G.game = {
   },
   play(ch) {
     ch.slots ||= ['basic'];
+    fitOut(ch);
     G.player = new Player(ch);
     G.state = 'play';
     G.ui.hud(true);
@@ -723,6 +786,18 @@ function campLife(dt) {
       if (G.player && dist(G.player, w.smith) < 9) G.audio.hit('block', w.smith.x, w.smith.z);
     }
     if (u < 0.5) NPCS.hit = false;
+    stand('dwarf', w.gems, { dx: 0.95, dz: -0.6, seed: 6, act: { n: 'tinker', t: (NPCS.t * 0.4) % 1 } });
+    G.gfx.light(w.gems.x, 1.5, w.gems.z, ['#ff5060', '#5080ff', '#c070ff', '#50e080'][Math.floor(NPCS.t / 3) % 4], 9, 5);
+    if (R() < dt * 3)
+      G.fx.p.emit({
+        p: [w.gems.x + R.range(-0.4, 0.4), 1.1, w.gems.z + R.range(-0.3, 0.3)],
+        life: 0.5,
+        s0: 0.22,
+        s1: 0.03,
+        c0: col(R.pick(['#ff7080', '#80a0ff', '#e0b0ff', '#90ffb0']), 1.6),
+        k: 6,
+        spin: 3,
+      });
     stand('cinder', w.sage, { seed: 4, tint: [0.8, 0.85, 1.1] });
     G.fx.p.emit({
       p: [w.way.x + R.range(-1, 1), 1.8 + R.range(-1, 1), w.way.z + R.range(-1, 1)],
@@ -746,7 +821,7 @@ function drops(dt, p) {
       d.z += (d.tz - d.z) * Math.min(1, dt * 7);
     } else d.y = 0;
     const e = dist(d, p),
-      r = d.item ? d.item.rar : 0,
+      r = d.face ? d.face.rar : 0,
       c = d.embers ? '#ff9a40' : RARITY[r].c;
     if (d.t > 0.5 && !p.dead) {
       if (e < (d.embers ? 3.2 : 1.5)) {
@@ -761,7 +836,7 @@ function drops(dt, p) {
       G.drops.splice(i, 1);
       continue;
     }
-    if (d.item) {
+    if (d.face) {
       if (!d.pic) show(d);
       d.pic.visible = e < 30;
       d.pic.position.set(d.x, (d.y || 0) + 0.12 + Math.sin(d.t * 2.4) * 0.05, d.z);
@@ -874,7 +949,7 @@ export async function boot() {
   G.test = q.has('test');
   G.audio = new Audio();
   Object.assign(G.audio, { vol: data.set.vol, mus: data.set.mus });
-  G.gfx = new Gfx(document.getElementById('view'), q.get('q') || data.set.quality, q.get('px') || data.set.pixels);
+  G.gfx = new Gfx(document.getElementById('view'), q.get('q') || 'high');
   G.gfx.glow = data.set.glow;
   G.gfx.shakeOn = data.set.shake;
   G.fx = new Fx(G.gfx.scene);
@@ -883,8 +958,7 @@ export async function boot() {
   G.ui = new UI();
   G.game.backdrop();
   listen();
-  let last = performance.now(),
-    bad = 0;
+  let last = performance.now();
   const frame = (now) => {
     requestAnimationFrame(frame);
     const real = Math.min(0.05, (now - last) / 1000);
@@ -894,13 +968,6 @@ export async function boot() {
     G.gfx.render();
     G.ui.frame(real);
     G.fps = damp(G.fps || 60, 1 / real, 2, real);
-    if (G.state === 'play' && !document.hidden) {
-      bad = G.fps < 32 ? bad + real : 0;
-      if (bad > 9 && data.set.quality !== 'low' && !G.warned) {
-        G.warned = true;
-        G.ui.call('Running slowly? Lower the graphics in the menu (Esc).', 5);
-      }
-    }
   };
   G.step = step;
   G.gfx.renderer.compileAsync?.(G.gfx.scene, G.gfx.camera).catch(() => {});

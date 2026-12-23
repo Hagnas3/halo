@@ -42,12 +42,27 @@ export class Player {
   refresh() {
     const a = this.sheet?.life;
     this.sheet = sheet(this.ch);
+    G.rigs?.dress('me', this.ch.cls, this.ch.eq);
     if (a) this.hp = clamp((this.hp * this.sheet.life) / a, 1, this.sheet.life);
     this.mana = Math.min(this.mana ?? 0, this.sheet.mana);
     this.ward = Math.min(this.ward ?? 0, this.sheet.ward);
   }
   get cls() {
     return CLASSES[this.ch.cls];
+  }
+  /** What burning life, frenzy and nearness to death add to every blow. */
+  get might() {
+    const f = this.sheet.f,
+      left = clamp(this.hp / this.sheet.life);
+    let v = 1;
+    if (this.rite) v *= 1.4 + (f.has('m:redrite') ? Math.min(0.35, this.rite.t * 0.03) : 0);
+    if (this.buffs.frenzy) v *= 1 + this.frenzy * 0.04;
+    if (f.has('red')) v *= 1 + 0.8 * (1 - left);
+    if (f.has('z:blot') && left < 0.25) v *= 1.6;
+    return v;
+  }
+  get haste() {
+    return (this.rite ? 1.15 : 1) * (this.buffs.frenzy ? 1 + this.frenzy * 0.04 : 1);
   }
   skill(slot) {
     const k = this.ch.slots[slot];
@@ -61,10 +76,13 @@ export class Player {
   }
   heal(v, quiet) {
     if (this.dead) return;
+    const over = this.hp + v - this.sheet.life;
+    if (over > 0 && this.sheet.f.has('r:gebo')) this.gainWard(over * 0.5);
     this.hp = Math.min(this.sheet.life, this.hp + v);
     if (!quiet) G.ui.float(this.x, 2.3, this.z, '+' + Math.round(v), '#80f090', 16);
   }
   gainWard(v) {
+    if (this.sheet.f.has('red')) return;
     this.ward = Math.min(Math.max(this.sheet.ward, this.sheet.life * 0.5), this.ward + v);
   }
 
@@ -90,7 +108,14 @@ export class Player {
     if (s.cost) this.skillCount();
     const a = G.input.aim;
     this.rot = Math.atan2(a.x - this.x, a.z - this.z);
-    this.now = { k, s, t: 0, len: s.time / (s.cost ? Math.sqrt(this.sheet.speed) : this.sheet.speed), n: s.anim?.(this) || s.act, slot };
+    this.now = {
+      k,
+      s,
+      t: 0,
+      len: s.time / ((s.cost ? Math.sqrt(this.sheet.speed) : this.sheet.speed) * this.haste),
+      n: s.anim?.(this) || s.act,
+      slot,
+    };
     this.act = { n: this.now.n, t: 0 };
     if (s.cost && s.time > 0.5) G.fx.motes(this.x, 1.2, this.z, 1.3, 8, s.type === 'phys' ? 'holy' : s.type);
     return true;
@@ -126,6 +151,7 @@ export class Player {
     this.rollCd = 0.72;
     this.ghost = Math.max(this.ghost, 0.34);
     this.dodged = true;
+    if (this.sheet.f.has('r:dagaz')) this.fromDodge = 2.5;
     this.far = this.sheet.f.has('longroll');
     this.seen = new Set();
     G.audio.whoosh(0.8);
@@ -162,6 +188,8 @@ export class Player {
       f = s.f;
     let v = dmg * R.range(0.9, 1.1);
     v *= type === 'phys' ? 1 - Math.min(0.75, s.armour / (s.armour + 9 * v + 20)) : 1 - (s.res[type] || 0) / 100;
+    if (f.has('r:isa') && Math.hypot(this.vx, this.vz) < 0.6 && !this.dash) v *= 0.75;
+    if (f.has('z:blot') && this.hp < s.life * 0.25) v *= 0.75;
     if (f.has('flesh')) {
       const l = G.minions.filter((m) => m.raised);
       if (l.length) {
@@ -238,6 +266,7 @@ export class Player {
     this.y = 0;
     this.sky = null;
     this.shell = null;
+    this.rite = null;
     G.audio.roar(0.4);
     G.game.died(src);
   }
@@ -282,7 +311,7 @@ export class Player {
     }
     for (const k in this.cds) if (this.cds[k] > 0) this.cds[k] -= dt;
     for (const k in this.buffs) if ((this.buffs[k] -= dt) <= 0) delete this.buffs[k];
-    for (const k of ['ghost', 'lock', 'rollCd', 'missCd', 'veil', 'again', 'chill', 'rootAt', 'safe'])
+    for (const k of ['ghost', 'lock', 'rollCd', 'missCd', 'veil', 'again', 'chill', 'rootAt', 'safe', 'fromDodge'])
       if (this[k] > 0) this[k] = Math.max(0, this[k] - dt);
     if (this.boostT > 0 && (this.boostT -= dt) <= 0) this.boost = 1;
     if (!(this.ghost > 0)) this.dodged = false;
@@ -302,7 +331,7 @@ export class Player {
     G.gfx.low = clamp(1 - this.hp / s.life / 0.33);
     let mx = i.mx,
       mz = i.mz,
-      v = s.move * (this.chill > 0 ? 0.75 : 1);
+      v = s.move * (this.chill > 0 ? 0.75 : 1) * (this.rite ? 1.15 : 1);
     const m = Math.hypot(mx, mz),
       x0 = this.x,
       z0 = this.z;
@@ -389,7 +418,14 @@ export class Player {
         n.did = true;
         const a = this.aimFor(n.s);
         if (Math.hypot(a.x - this.x, a.z - this.z) > 0.05) this.rot = Math.atan2(G.input.aim.x - this.x, G.input.aim.z - this.z);
+        if (!n.s.cost) this.swing = { t: G.time };
         n.s.fire(this, a);
+        if (!n.s.cost && s.f.has('z:stalker') && R() < 0.5)
+          after(0.13, () => {
+            if (this.dead) return;
+            G.fx.star(this.x, 1.5, this.z, 'light', 0.8);
+            n.s.fire(this, this.aimFor(n.s));
+          });
         if (this.echo && n.s.cost) {
           this.echo = false;
           after(0.38, () => {
@@ -405,6 +441,17 @@ export class Player {
         this.act = null;
       }
     }
+    if (this.rite) {
+      const q = this.rite,
+        low = s.life * 0.08;
+      q.t += dt;
+      if (G.world.type === 'camp') this.rite = null;
+      else if (this.hp > low) this.hp = Math.max(low, this.hp - s.life * 0.07 * dt);
+      G.gfx.light(this.x, 1.2, this.z, '#ff2030', 12, 5);
+      if (R() < dt * 26) G.fx.flames(this.x, R.range(0.1, 1.5), this.z, 0.45, 1, 'red', 0.7, 2.2);
+      if (R() < dt * 5) G.fx.spray(this.x, 1, this.z, R() * TAU, 'blood', 2, 2);
+    }
+    if (this.buffs.frenzy && R() < dt * this.frenzy * 2) G.fx.embers(this.x, 0.3, this.z, 0.5, 1, 'holy', 3);
     // Lasting rules from named items.
     if (s.f.has('burnaura')) {
       if (R() < dt * 12) G.fx.flames(this.x, 0.1, this.z, 2.4, 1, 'fire', 0.7, 1.4);
@@ -430,9 +477,9 @@ export class Player {
   }
   draw() {
     this.ice = damp(this.ice || 0, this.chill > 0 ? 0.35 : 0, 8, 0.016);
-    this.aura = this.shell ? 1 : this.buffs.roar ? 0.5 : this.ghost > 0 && this.dodged ? 0.2 : 0;
+    this.aura = this.shell ? 1 : this.rite ? 0.6 : this.buffs.roar ? 0.5 : this.ghost > 0 && this.dodged ? 0.2 : 0;
     if (this.y > 22) return;
-    G.rigs.add(this.ch.cls, {
+    G.rigs.add('me', {
       ...this,
       act: this.act && this.act.n === 'roll' ? null : this.act,
       roll: this.rollT > 0 ? this.rollK : 0,

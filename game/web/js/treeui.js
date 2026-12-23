@@ -1,12 +1,18 @@
 import { G, clamp, damp, el, esc } from './util.js';
-import { CLASSES, TREE, canTake, connected, pointsFor, statLine } from './data.js';
+import { CLASSES, PATHS, SECRETS, TREE, canTake, connected, pointsFor, shown, statLine } from './data.js';
 import { SKILLS } from './skills.js';
-import { RUNES, runeAt, runeCanvas, stone } from './sprites.js';
+import { RUNES, bindCanvas, mix, runeAt, runeCanvas, stone } from './sprites.js';
 
 const SIZE = { small: 15, big: 24, key: 28, skill: 33, mut: 18, start: 39 },
   STEPS = [0.3, 0.5, 0.75, 1, 1.5, 2],
   /** One drawn pixel covers this many of the page's. */
   PX = 2;
+const RINGS = [
+  [250, 24, 0.006],
+  [655, 48, -0.004],
+  [1215, 72, 0.003],
+];
+const title = (r) => r[0].toUpperCase() + r.slice(1);
 export const refundCost = (ch) => 4 + ch.lvl * 2;
 
 /** The skill tree: drag to move, wheel to zoom, click to learn. */
@@ -27,6 +33,9 @@ export class TreeUI {
     root.append(this.cv, this.tx, this.head, this.tip);
     this.mouse = { x: -1, y: -1 };
     this.flash = new Map();
+    // How far each hidden path has grown out of the dark.
+    this.grown = {};
+    for (const k in SECRETS) this.grown[k] = shown(this.ch, SECRETS[k].goal) ? 1 : 0;
     const fit = () => {
       const d = Math.min(devicePixelRatio || 1, 2);
       this.cv.width = Math.ceil(innerWidth / PX);
@@ -85,7 +94,12 @@ export class TreeUI {
       y = (this.mouse.y - innerHeight / 2) / this.z + this.cy;
     let b = null,
       bd = 9;
+    this.seal = null;
     for (const n of Object.values(TREE)) {
+      if (!shown(this.ch, n.id)) {
+        if (n.kind === 'key' && Math.hypot(n.x - x, n.y - y) < 62) this.seal = n.secret;
+        continue;
+      }
       const d = Math.hypot(n.x - x, n.y - y) - SIZE[n.kind];
       if (d < bd) {
         bd = d;
@@ -112,7 +126,7 @@ export class TreeUI {
         return l;
       }
       for (const l of TREE[k].link)
-        if (!(l in from) && (TREE[l].kind !== 'start' || has.has(l))) {
+        if (!(l in from) && shown(this.ch, l) && (TREE[l].kind !== 'start' || has.has(l))) {
           from[l] = k;
           q.push(l);
         }
@@ -120,14 +134,28 @@ export class TreeUI {
     return [];
   }
   over() {
-    const n = this.at();
-    if (n === this.hot) {
+    const n = this.at(),
+      seal = n ? null : this.seal;
+    if (n === this.hot && seal === this.sealed) {
       this.move();
       return;
     }
     this.hot = n;
+    this.sealed = seal;
     this.way = n ? this.path(n.id) : [];
     this.cv.style.cursor = n ? 'pointer' : 'grab';
+    if (seal) {
+      const w = SECRETS[seal].need.map((id) => {
+        const m = TREE[id],
+          on = this.ch.nodes.includes(id);
+        return `<p class="${on ? 'mod' : 'dim'}">${m.rune.split('+').map(title).join(' and ')}, ${on ? 'lit' : 'dark'}</p>`;
+      });
+      this.tip.innerHTML = `<h4>Something sleeps here</h4><p>Learn the three stones that carry these runes and the way opens.</p>${w.join('')}`;
+      this.tip.classList.add('on');
+      this.move();
+      G.audio.ui(0);
+      return;
+    }
     if (!n) {
       this.tip.classList.remove('on');
       return;
@@ -138,13 +166,13 @@ export class TreeUI {
     else {
       const label = {
         small: '',
-        big: 'Bound runes',
-        key: 'Oath, changes the rules',
+        big: n.rune ? `Bound runes ${n.rune.split('+').map(title).join(' and ')}` : '',
+        key: n.secret ? 'Hidden oath, changes the rules' : 'Oath, changes the rules',
         mut: `Changes ${n.of ? SKILLS[n.of].name : ''}`,
         start: 'Start',
       }[n.kind];
       const one = n.kind === 'small' && RUNES[n.rune][0];
-      h = `<h4>${esc(one ? n.rune[0].toUpperCase() + n.rune.slice(1) : n.name)}</h4><p class="kind">${one ? `Rune of ${one}` : label}</p>${
+      h = `<h4>${esc(one ? title(n.rune) : n.name)}</h4><p class="kind">${one ? `Rune of ${one}` : label}</p>${
         n.mods
           ? Object.entries(n.mods || {})
               .map(([k, v]) => `<p class="mod">${statLine(k, v)}</p>`)
@@ -163,7 +191,7 @@ export class TreeUI {
     const t = this.tip,
       w = t.offsetWidth,
       h = t.offsetHeight;
-    t.style.transform = `translate(${Math.min(innerWidth - w - 16, this.mouse.x + 22)}px,${clamp(this.mouse.y - h / 2, 16, innerHeight - h - 16)}px)`;
+    t.style.transform = `translate(${Math.min(innerWidth - w - 16, this.mouse.x + (this.sealed ? 80 : 22))}px,${clamp(this.mouse.y - h / 2, 16, innerHeight - h - 16)}px)`;
   }
   click(back) {
     const n = this.hot;
@@ -193,10 +221,17 @@ export class TreeUI {
         }
       }
       G.audio.chime(TREE[n.id].kind === 'small' ? 0 : 3);
+      for (const k in SECRETS)
+        if (!this.grown[k] && shown(c, SECRETS[k].goal)) {
+          this.ui.call('A hidden path opens', 3);
+          G.audio.level_up();
+          break;
+        }
     }
     G.player.refresh();
     G.game.save();
-    this.hot = null;
+    for (const k in SECRETS) if (!shown(c, SECRETS[k].goal)) this.grown[k] = 0;
+    this.hot = this.sealed = null;
     this.over();
     this.words();
     this.ui.bar();
@@ -231,65 +266,165 @@ export class TreeUI {
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#0a0908';
     g.fillRect(0, 0, W, H);
-    for (const c in CLASSES) {
-      const s = TREE[c + '.S'],
-        x = X(s.x * 8.5),
-        y = Y(s.y * 8.5),
-        q = 640 * k,
-        l = g.createRadialGradient(x, y, 0, x, y, q);
-      l.addColorStop(0, CLASSES[c].hue + (c === this.ch.cls ? '22' : '10'));
-      l.addColorStop(1, CLASSES[c].hue + '00');
+    const glow = (x, y, q, hue, k) => {
+      const l = g.createRadialGradient(x, y, 0, x, y, q);
+      l.addColorStop(0, hue + k);
+      l.addColorStop(1, hue + '00');
       g.fillStyle = l;
       g.fillRect(x - q, y - q, q * 2, q * 2);
+    };
+    for (const c in CLASSES) {
+      const s = TREE[c + '.S'];
+      glow(X(s.x * 8.5), Y(s.y * 8.5), 640 * k, CLASSES[c].hue, c === this.ch.cls ? '26' : '14');
     }
-    // Three rings of runes, cut into the dark behind the stones.
-    for (const [rad, n, c, spin] of [
-      [250, 24, '#2c261f', 0.006],
-      [655, 48, '#241f1a', -0.004],
-      [1215, 72, '#3a3126', 0.003],
-    ])
+    for (const c in PATHS) glow(X(Math.cos(PATHS[c].angle) * 480), Y(-Math.sin(PATHS[c].angle) * 480), 300 * k, PATHS[c].hue, '1c');
+    // Three rings of runes, cut into the dark behind the stones. For each rune you
+    // have learned one of its kind lights up, from the inside out.
+    const lit = {};
+    for (const id of this.ch.nodes) for (const r of TREE[id]?.rune?.split('+') || []) (lit[r] ||= []).push(TREE[id].hue);
+    RINGS.forEach(([rad, n, spin], q) => {
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + this.t * spin;
-        put(runeCanvas(runeAt(i * 5 + n), c), X(Math.cos(a) * rad), Y(Math.sin(a) * rad), 1.4);
+        const a = (i / n) * Math.PI * 2 + this.t * spin,
+          r = runeAt(i * 5 + n),
+          hue = lit[r]?.shift(),
+          x = X(Math.cos(a) * rad),
+          y = Y(Math.sin(a) * rad);
+        if (hue) {
+          const b = 0.75 + 0.25 * Math.sin(this.t * 1.7 + i);
+          g.globalAlpha = b;
+          glow(x, y, 30 * k, hue, '66');
+          put(runeCanvas(r, mix(hue, '#ffffff', 0.45)), x, y, 1.7);
+          g.globalAlpha = 1;
+        } else put(runeCanvas(r, ['#2c261f', '#241f1a', '#3a3126'][q]), x, y, 1.4);
       }
-    for (const n of Object.values(TREE))
+    });
+    // A hidden path grows out of its last lit rune once all are lit.
+    for (const s in SECRETS) if (shown(this.ch, SECRETS[s].goal)) this.grown[s] = Math.min(1, this.grown[s] + dt * 0.55);
+    const grown = (n) => {
+      if (!n.secret) return 1;
+      const m = SECRETS[n.secret].at.length;
+      return clamp(this.grown[n.secret] * (m + 1) - 1 - +n.id.split('.z')[1]);
+    };
+    for (const s in SECRETS) {
+      const o = SECRETS[s],
+        v = this.grown[s],
+        e = TREE[o.goal],
+        x = X(e.x),
+        y = Y(e.y);
+      if (v < 1) {
+        // The seal: three signs around a dark place.
+        const on = o.need.filter((id) => has.has(id)).length;
+        g.globalAlpha = 1 - v;
+        glow(x, y, 80 * k, e.hue, ['12', '22', '38', '70'][on]);
+        g.strokeStyle = mix('#2a2320', e.hue, 0.2 + on * 0.2);
+        g.lineWidth = Math.max(1, 2 * k);
+        g.setLineDash([5 * k, 5 * k]);
+        g.lineDashOffset = -this.t * 4 * k;
+        g.beginPath();
+        g.arc(x, y, 46 * k, 0, 7);
+        g.stroke();
+        g.setLineDash([]);
+        o.need.forEach((id, i) => {
+          const a = -Math.PI / 2 + (i * Math.PI * 2) / 3,
+            own = has.has(id),
+            u = x + Math.cos(a) * 46 * k,
+            t = y + Math.sin(a) * 46 * k;
+          g.fillStyle = '#0a0908';
+          g.beginPath();
+          g.arc(u, t, 17 * k, 0, 7);
+          g.fill();
+          if (own) glow(u, t, 30 * k, e.hue, '80');
+          put(bindCanvas(TREE[id].rune, own ? mix(e.hue, '#ffffff', 0.6) : mix('#4a423a', e.hue, 0.2)), u, t, 1.7);
+        });
+        g.globalAlpha = 1;
+      }
+      // Light runs from the stones to the seal while it opens.
+      if (v > 0 && v < 1)
+        for (const id of o.need) {
+          const m = TREE[id],
+            u = clamp(v * 3),
+            fade = clamp((1 - v) * 2);
+          for (const [c, t] of [
+            [e.hue, 9],
+            [mix(e.hue, '#ffffff', 0.7), 3],
+          ]) {
+            g.globalAlpha = fade * (t > 5 ? 0.35 : 0.9);
+            g.strokeStyle = c;
+            g.lineWidth = Math.max(1, t * k);
+            g.beginPath();
+            g.moveTo(X(m.x), Y(m.y));
+            g.lineTo(X(m.x + (e.x - m.x) * u), Y(m.y + (e.y - m.y) * u));
+            g.stroke();
+          }
+          g.globalAlpha = 1;
+        }
+    }
+    const all = Object.values(TREE).filter((n) => shown(this.ch, n.id)),
+      links = [[], [], []];
+    for (const n of all)
       for (const l of n.link) {
-        if (l < n.id) continue;
+        if (l < n.id || !shown(this.ch, l)) continue;
         const m = TREE[l],
-          on = has.has(n.id) && has.has(l),
-          near = (way.has(n.id) && (way.has(l) || has.has(l))) || (way.has(l) && has.has(n.id)),
-          far = Math.hypot(m.x - n.x, m.y - n.y),
+          near = (way.has(n.id) && (way.has(l) || has.has(l))) || (way.has(l) && has.has(n.id));
+        links[has.has(n.id) && has.has(l) ? 2 : near ? 1 : 0].push([n, m]);
+      }
+    // Roots of the tree. Dim in their own colour, and thick and bright once you own both ends.
+    links.forEach((list, look) => {
+      for (const [n, m] of list) {
+        const far = Math.hypot(m.x - n.x, m.y - n.y),
           mx = (n.x + m.x) / 2,
           my = (n.y + m.y) / 2,
           r = Math.hypot(mx, my) || 1,
-          o = far > 120 ? 0 : far * 0.09;
-        // A root of the tree: dark outside, lit inside once you own both ends.
-        for (const [c, t] of [
-          ['#050404', 6],
-          [on ? CLASSES[n.cls].hue : near ? '#e8dcc0' : '#4a3d30', 2.6],
-        ]) {
+          o = far > 120 ? 0 : far * 0.09,
+          hue = m.secret || n.cls in CLASSES ? m.hue : n.hue,
+          run = this.t * 22;
+        g.globalAlpha = Math.min(grown(n), grown(m));
+        for (const [c, t, dash] of [
+          [
+            ['#050404', 7],
+            [mix('#1c1816', hue, 0.38), 3],
+          ],
+          [
+            ['#050404', 8],
+            ['#e8dcc0', 4],
+          ],
+          [
+            ['#050404', 14],
+            [hue, 9],
+            [mix(hue, '#ffffff', 0.7), 3, [10, 16]],
+          ],
+        ][look]) {
           g.beginPath();
           g.moveTo(X(n.x), Y(n.y));
           g.quadraticCurveTo(X(mx + (mx / r) * o), Y(my + (my / r) * o), X(m.x), Y(m.y));
           g.strokeStyle = c;
-          g.lineWidth = Math.max(1, t * z);
+          g.lineWidth = Math.max(1, t * k);
+          if (dash) {
+            g.setLineDash(dash.map((v) => v * k));
+            g.lineDashOffset = -run * k;
+          }
           g.stroke();
+          g.setLineDash([]);
         }
+        g.globalAlpha = 1;
       }
+    });
     w.setTransform(this.d, 0, 0, this.d, 0, 0);
     w.clearRect(0, 0, innerWidth, innerHeight);
     w.textAlign = 'center';
     w.lineJoin = 'round';
     const names = [];
-    for (const n of Object.values(TREE)) {
+    for (const n of all) {
       const own = has.has(n.id),
+        size = grown(n),
         can = !own && n.link.some((l) => has.has(l)),
         hot = this.hot === n,
-        hue = CLASSES[n.cls].hue,
+        hue = n.hue,
         x = X(n.x),
         y = Y(n.y),
         r = SIZE[n.kind],
         f = this.flash.get(n.id);
+      if (size < 0.05) continue;
       if (f) {
         this.flash.set(n.id, Math.max(0, f - dt * 1.3));
         g.globalAlpha = f;
@@ -309,8 +444,9 @@ export class TreeUI {
         g.fill();
         g.globalAlpha = 1;
       }
-      const look = own || way.has(n.id) ? 2 : can ? 1 : 0;
-      put(stone(n.kind, n.skill || (n.kind === 'start' ? CLASSES[n.cls].basic : n.rune), hue, look), x, y - (hot ? 2 : 0));
+      if (own && n.kind !== 'small' && n.kind !== 'mut') glow(x, y, (r + 26) * k, hue, '50');
+      const look = own ? 2 : way.has(n.id) ? 3 : can ? 1 : 0;
+      put(stone(n.kind, n.skill || (n.kind === 'start' ? CLASSES[n.cls].basic : n.rune), hue, look), x, y - (hot ? 2 : 0), size);
       const label = n.skill ? SKILLS[n.skill].name : n.kind === 'mut' || n.kind === 'small' ? '' : n.name;
       if (!label || z < (n.skill ? 0.5 : 0.75)) continue;
       const tx = x * PX,
@@ -322,6 +458,7 @@ export class TreeUI {
         ty,
         up: y * PX - r * z - 10,
         own,
+        dim: mix('#a1988a', hue, 0.25),
         first: hot ? 3 : n.kind === 'start' ? 2 : own ? 1 : 0,
         size: n.kind === 'start' ? 26 : n.skill ? 21 : 19,
       });
@@ -338,7 +475,7 @@ export class TreeUI {
       w.lineWidth = 5;
       w.strokeStyle = '#0a0908';
       w.strokeText(n.label, n.tx, y);
-      w.fillStyle = n.own ? '#f1e6cc' : '#a1988a';
+      w.fillStyle = n.own ? '#fff4d8' : n.dim;
       w.fillText(n.label, n.tx, y);
     }
   }

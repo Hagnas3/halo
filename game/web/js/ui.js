@@ -1,9 +1,10 @@
 import { G, R, clamp, damp, dist, el, esc, fmt } from './util.js';
-import { CLASSES, CRAFT, RARITY, SLOTS, ZONES, newChar, pointsFor, salvage, statLine, xpFor, MAX_LEVEL } from './data.js';
+import { CLASSES, RARITY, RUNE_TRAITS, TREE, ZONES, gemMod, itemMods, newChar, pointsFor, salvage, statLine, xpFor, MAX_LEVEL } from './data.js';
+import { openBag, runeText } from './bagui.js';
 import { SKILLS } from './skills.js';
 import { BIOMES } from './world.js';
 import { TreeUI } from './treeui.js';
-import { band, bowl, emptyIcon, flask, frames, icon, itemIcon } from './sprites.js';
+import { band, bowl, flask, frames, gemIcon, icon, itemIcon, runeIcon } from './sprites.js';
 import { Save, blank } from './save.js';
 import { BAG, SLOT_KEYS, fullscreen } from './game.js';
 
@@ -209,11 +210,7 @@ export class UI {
     }
     this.hint();
     const c = G.player.ch,
-      l = c.nodes
-        .map((n) => n.split('.'))
-        .filter(([, k]) => /^K\d$/.test(k))
-        .map(([w, k]) => ({ w, k })),
-      ids = ['basic', ...l.map(({ w, k }) => this.idOf(w, k))],
+      ids = ['basic', ...c.nodes.map((n) => TREE[n]?.skill).filter(Boolean)],
       p = (this.pop = el('div', 'pop', ''));
     for (const id of ids) {
       const s = id === 'basic' ? CLASSES[c.cls].basic : id,
@@ -252,14 +249,6 @@ export class UI {
         ),
       0,
     );
-  }
-  idOf(w, k) {
-    return {
-      warden: ['faultline', 'bullrush', 'roar', 'magmaheart', 'titanfall'],
-      stalker: ['splitwind', 'rimesnare', 'stormpin', 'shadowstep', 'starfall'],
-      cinder: ['emberorb', 'rimering', 'arcstorm', 'cinderstep', 'fallingsun'],
-      grave: ['raise', 'corpsebloom', 'bonegarden', 'soulleash', 'hollowstar'],
-    }[w][+k[1]];
   }
   skillText(id, full) {
     const s = SKILLS[id],
@@ -345,7 +334,7 @@ export class UI {
     this.bar();
   }
   got(it) {
-    const e = el('div', 'got', `${itemIcon(it)}<span>${esc(it.name)}</span>`);
+    const e = el('div', 'got', `<img class="ico item" alt="" src="${it.pic().toDataURL()}"><span>${esc(it.name)}</span>`);
     e.style.setProperty('--hue', RARITY[it.rar].c);
     const l = $('#gets');
     l.append(e);
@@ -408,6 +397,8 @@ export class UI {
     if (this.panel === 'dead') return;
     this.tree?.off();
     this.tree = null;
+    this.doll?.off();
+    this.doll = null;
     this.panel = null;
     this.hudEl.classList.remove('back');
     this.clear();
@@ -425,7 +416,7 @@ export class UI {
     G.audio.start();
     G.audio.ui(0);
     ({
-      bag: () => this.bag(),
+      bag: () => openBag(this),
       tree: () => {
         const e = this.layer('', 'full');
         this.tree = new TreeUI(e, this);
@@ -433,7 +424,8 @@ export class UI {
       },
       map: () => this.map(),
       menu: () => this.menu(),
-      smith: () => this.bag('smith'),
+      smith: () => openBag(this, 'smith'),
+      gems: () => openBag(this, 'gems'),
       sage: () => this.sage(),
     })[k]();
   }
@@ -453,19 +445,17 @@ export class UI {
     h += Object.entries(it.mods)
       .map(([k, v]) => `<p class="mod blue">${statLine(k, v)}</p>`)
       .join('');
-    if (it.f) {
-      const u = this.uniq(it);
-      h += `<p class="rule">${u}</p>`;
-    }
+    if (it.f) h += `<p class="rule">${this.uniq(it)}</p>`;
+    if (it.rune)
+      h += `<div class="set">${runeIcon(it.rune)}<p class="${RUNE_TRAITS[it.rune] ? 'rule' : 'mod blue'}">${runeText(it.rune, it.il)}</p></div>`;
+    for (const g of it.sok || [])
+      h += g
+        ? `<div class="set">${gemIcon(g)}<p class="mod blue">${statLine(...gemMod(g, it.slot))}</p></div>`
+        : '<div class="set"><i class="hole"></i><p class="dim">Empty socket</p></div>';
     if (cur && cur !== it && (!it.cls || it.cls === c.cls)) {
       // Everything on either of the two, so that what you would lose is listed as well.
-      const all = (i) => {
-          const o = { ...i.mods };
-          if (i.imp) o[i.imp[0]] = (o[i.imp[0]] || 0) + i.imp[1];
-          return o;
-        },
-        a = all(cur),
-        b = all(it),
+      const a = itemMods(cur),
+        b = itemMods(it),
         line = (d, t) => [d > 0, `<p class="${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '&minus;'}${t.replace(/^\+/, '')}</p>`],
         rows = [],
         w = (it.dmg || 0) - (cur.dmg || 0);
@@ -478,6 +468,11 @@ export class UI {
         if (it.f) rows.push([true, `<p class="good">Gains: ${this.uniq(it)}</p>`]);
         if (cur.f) rows.push([false, `<p class="bad">Loses: ${this.uniq(cur)}</p>`]);
       }
+      const trait = (i) => (RUNE_TRAITS[i.rune] ? i.rune : null);
+      if (trait(it) !== trait(cur)) {
+        if (trait(it)) rows.push([true, `<p class="good">Gains: ${RUNE_TRAITS[it.rune]}</p>`]);
+        if (trait(cur)) rows.push([false, `<p class="bad">Loses: ${RUNE_TRAITS[cur.rune]}</p>`]);
+      }
       rows.sort((x, y) => y[0] - x[0]);
       h += `<div class="cmp"><p class="dim">If you wear it instead of ${esc(cur.name)}</p>${rows.map((x) => x[1]).join('') || '<p>Nothing changes</p>'}</div>`;
     }
@@ -485,140 +480,6 @@ export class UI {
   }
   uniq(it) {
     return esc(this.un?.[it.u] ?? ((this.un = Object.fromEntries(UN.map((u) => [u.id, u.text]))), this.un[it.u]) ?? '');
-  }
-  bag(smith) {
-    const c = G.player.ch,
-      e = this.layer(
-        `<div class="panel wide${smith ? ' forging' : ''}"><header><h2>${smith ? 'Orla, the smith' : 'Gear'}</h2><p class="dim em"></p></header>${rune(9, 50)}<div class="cols"><section><div class="worn"></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how">${smith ? 'Click an item to work on it.' : 'Click to wear. Right-click to salvage for embers.'}</p></section>${smith ? '<section class="forge"></section>' : ''}</div></div>`,
-      );
-    this.x($('.panel', e));
-    let sel = null;
-    const cell = (it, slot) => {
-      const b = el(
-        'button',
-        'cell' + (it ? '' : ' empty') + (it?.fresh ? ' fresh' : '') + (it && it === sel ? ' on' : '') + (it?.cls && it.cls !== c.cls ? ' off' : ''),
-        it ? itemIcon(it) : slot ? emptyIcon(slot, c.cls) : '',
-      );
-      if (it) {
-        b.style.setProperty('--hue', RARITY[it.rar].c);
-        if (!smith || it !== sel) this.tipOn(b, () => this.itemText(it, !slot));
-      }
-      return b;
-    };
-    const draw = () => {
-      $('.em', e).textContent = `${fmt(c.embers)} embers`;
-      const w = $('.worn', e);
-      w.replaceChildren();
-      for (const s in SLOTS) {
-        const d = el('div', 'wear', `<small>${SLOTS[s]}</small>`),
-          b = cell(c.eq[s], s);
-        b.onclick = () => {
-          const it = c.eq[s];
-          if (!it) return;
-          if (smith) {
-            sel = it;
-            this.hint();
-            draw();
-            return;
-          }
-          if (c.inv.length < BAG && s !== 'weapon') {
-            c.inv.push(it);
-            delete c.eq[s];
-            G.player.refresh();
-            this.hint();
-            draw();
-          }
-        };
-        d.prepend(b);
-        w.append(d);
-      }
-      const g = $('.grid', e);
-      g.replaceChildren();
-      for (let i = 0; i < BAG; i++) {
-        const it = c.inv[i],
-          b = cell(it);
-        if (it) {
-          b.onclick = () => {
-            if (smith) {
-              sel = it;
-              this.hint();
-              draw();
-              return;
-            }
-            if (G.game.equip(it)) {
-              this.hint();
-              draw();
-            }
-          };
-          b.oncontextmenu = () => {
-            if (it.rar === 3 && !it.ask) {
-              it.ask = true;
-              this.call('That one is unique. Right-click again to salvage it.', 2.4);
-              return;
-            }
-            G.game.scrap([it]);
-            if (sel === it) sel = null;
-            this.hint();
-            draw();
-          };
-        }
-        g.append(b);
-      }
-      const s = G.player.sheet,
-        rows = [
-          ['Life', s.life],
-          ['Mana', s.mana],
-          ['Ward', s.ward],
-          ['Hit damage', s.weapon * (1 + s.s.dmg / 100) * s.more],
-          ['Critical', `${s.crit.toFixed(1)}% for ${Math.round(s.critM * 100)}%`],
-          ['Attack speed', `${Math.round(s.speed * 100)}%`],
-          ['Armour', s.armour],
-          ['Move speed', `${Math.round((s.move / 6) * 100)}%`],
-          ...['fire', 'cold', 'light', 'shadow'].map((k) => [TYPE[k][0] + ' resistance', `${s.res[k]}%`]),
-        ];
-      $('.stats', e).innerHTML =
-        `<p><b>${esc(c.name)}</b>, level ${c.lvl} ${CLASSES[c.cls].name}</p><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${typeof b === 'number' ? fmt(b) : b}</dd></div>`).join('')}</dl>`;
-      if (smith) {
-        const f = $('.forge', e);
-        f.innerHTML = sel
-          ? `<div class="card">${this.itemText(sel)}</div>`
-          : '<p class="dim">Orla does not look up. &ldquo;Put it on the anvil, then.&rdquo;</p>';
-        if (sel)
-          for (const k in CRAFT) {
-            const q = CRAFT[k],
-              ok = q.ok(sel, c.lvl),
-              cost = q.cost(sel),
-              b = el('button', 'btn work', `<b>${q.name}</b><small>${q.text}</small><span>${cost} embers</span>`);
-            b.disabled = !ok || c.embers < cost;
-            b.onclick = () => {
-              c.embers -= cost;
-              q.run(sel, c.lvl);
-              G.player.refresh();
-              G.audio.hit('crit');
-              G.audio.drop(Math.min(3, sel.rar + 1));
-              G.game.save();
-              draw();
-              $('.card', e)?.classList.add('hit');
-            };
-            f.append(b);
-          }
-      }
-      for (const it of c.inv) delete it.fresh;
-    };
-    draw();
-    e.querySelectorAll('[data-j]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          const n = G.game.scrap(c.inv.filter((i) => i.rar <= +b.dataset.j));
-          this.call(n ? `${n} embers from the scrap.` : 'Nothing to salvage.', 1.6);
-          sel = null;
-          draw();
-        }),
-    );
-    $('[data-sort]', e).onclick = () => {
-      c.inv.sort((a, b) => b.rar - a.rar || a.slot.localeCompare(b.slot) || b.il - a.il);
-      draw();
-    };
   }
   map() {
     const c = G.player.ch,
@@ -716,27 +577,9 @@ export class UI {
   settings(back) {
     const s = this.set,
       e = this.layer(
-        `<div class="panel talk"><h2>Settings</h2>${rune(13)}<div class="opts"><div class="opt"><span>Graphics</span><div class="seg">${['low', 'medium', 'high'].map((q) => `<button data-q="${q}" class="${s.quality === q ? 'on' : ''}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div><div class="opt"><span>Pixels</span><div class="seg">${['off', 'fine', 'coarse'].map((q) => `<button data-p="${q}" class="${s.pixels === q ? 'on' : ''}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div><label class="opt"><span>Light effects</span><input type="range" min="0" max="1.6" step="0.1" value="${s.glow}" data-k="glow"></label><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
+        `<div class="panel talk"><h2>Settings</h2>${rune(13)}<div class="opts"><label class="opt"><span>Light effects</span><input type="range" min="0" max="1.6" step="0.1" value="${s.glow}" data-k="glow"></label><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
         'dim',
       );
-    e.querySelectorAll('[data-q]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          s.quality = b.dataset.q;
-          e.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b));
-          $('.note', e).textContent = 'Graphics change the next time you open the game.';
-          Save.store();
-        }),
-    );
-    e.querySelectorAll('[data-p]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          s.pixels = G.gfx.pixels = b.dataset.p;
-          e.querySelectorAll('[data-p]').forEach((x) => x.classList.toggle('on', x === b));
-          G.gfx.resize();
-          Save.store();
-        }),
-    );
     e.querySelectorAll('[data-k]').forEach(
       (i) =>
         (i.oninput = () => {
@@ -767,6 +610,7 @@ export class UI {
       /* the figure is drawn by the scene */
     }
     if (this.tree) this.tree.frame(dt);
+    if (this.doll) this.doll.draw(dt);
     if (!p || G.state !== 'play') return;
     if (this.panel && this.panel !== 'dead') {
       this.orbs(g, dt, p);
@@ -820,22 +664,22 @@ export class UI {
     const used = [];
     g.font = '18px Jersey';
     for (const d of G.drops) {
-      if (!d.item || d.t < 0.4 || dist(d, p) > 17) continue;
+      if (!d.face || d.t < 0.4 || dist(d, p) > 17) continue;
       const s = G.gfx.toScreen(d.x, 0.9, d.z);
       if (!s.on) continue;
-      const w = g.measureText(d.item.name).width + 14,
+      const w = g.measureText(d.face.name).width + 14,
         hit = (y) => used.some((u) => Math.abs(u.x - s.x) < (u.w + w) / 2 + 2 && Math.abs(u.y - y) < 23),
         // Above its item, or in the next free place around it.
         y = [0, 74, -24, 98, -48, 122, -72].map((o) => s.y - 34 + o).find((v) => !hit(v)) ?? s.y - 34;
       used.push({ x: s.x, y, w });
       g.fillStyle = '#0a0809d8';
       g.fillRect(Math.round(s.x - w / 2), Math.round(y - 11), Math.round(w), 22);
-      g.fillStyle = RARITY[d.item.rar].c;
-      if (d.item.rar > 1) {
+      g.fillStyle = RARITY[d.face.rar].c;
+      if (d.face.rar > 1) {
         g.fillRect(Math.round(s.x - w / 2), Math.round(y - 11), Math.round(w), 2);
         g.fillRect(Math.round(s.x - w / 2), Math.round(y + 9), Math.round(w), 2);
       }
-      g.fillText(d.item.name, s.x, y + 0.5);
+      g.fillText(d.face.name, s.x, y + 0.5);
     }
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
@@ -1055,7 +899,7 @@ export class UI {
     for (const f of G.near)
       if (f.woke && !f.away) dot(f.x, f.z, f.elite === 2 || f.boss ? 4.5 : 2.2, f.elite === 2 || f.boss ? '#ffb347' : '#e0453a');
     for (const m of G.minions) dot(m.x, m.z, 2.2, '#b088ff');
-    for (const d of G.drops) if (d.item?.rar >= 2) dot(d.x, d.z, 3.2, RARITY[d.item.rar].c);
+    for (const d of G.drops) if (d.face?.rar >= 2) dot(d.x, d.z, 3.2, RARITY[d.face.rar].c);
     for (const s of G.game.shrines || []) if (w.type === 'zone') dot(s.x, s.z, 5, s.lit ? '#ffb65c' : '#6c6452');
     if (w.type === 'zone') dot(w.gate.x, w.gate.z, 5.5, p.ch.run?.lit.length >= 3 ? '#b088ff' : '#4b4560');
     if (w.type === 'camp') for (const s of G.game.spots) dot(s.x, s.z, 4, '#ffb65c');

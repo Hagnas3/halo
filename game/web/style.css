@@ -55,9 +55,6 @@ canvas {
   width: 100%;
   height: 100%;
 }
-#view.px {
-  image-rendering: pixelated;
-}
 #view {
   opacity: 0;
   transition: opacity 1.2s;
@@ -782,19 +779,57 @@ form input::placeholder {
   flex: 1 1 280px;
   min-width: 0;
 }
-.worn {
+.panel.gear {
+  width: 1240px;
+}
+.panel.gear.forging {
+  width: 1500px;
+}
+.cols > .me {
+  flex: 0 0 500px;
+}
+.body {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 12px;
+  justify-content: space-between;
+}
+.body > div:not(.stand) {
+  display: grid;
+  gap: 8px;
+  align-content: space-around;
 }
 .wear {
   display: grid;
   justify-items: center;
-  gap: 3px;
 }
 .wear small {
-  font-size: 18px;
+  font-size: 17px;
   color: var(--dim);
+}
+.stand {
+  position: relative;
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  background: radial-gradient(ellipse 46% 6% at 50% 89%, #000c, transparent), radial-gradient(ellipse at 50% 45%, #57432e66, transparent 62%);
+}
+.doll {
+  width: 291px;
+  height: 437px;
+  image-rendering: pixelated;
+  cursor: grab;
+  position: relative;
+}
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.try {
+  position: absolute;
+  bottom: 0;
 }
 .cell {
   width: 60px;
@@ -836,6 +871,114 @@ form input::placeholder {
   width: 9px;
   height: 9px;
   background: var(--lamp);
+}
+.cell.arm::before {
+  box-shadow: inset 0 0 0 3px #e0503c;
+  background: #2a0806;
+}
+.cell.arm .ico {
+  opacity: 0.22;
+}
+.cell.arm::after {
+  content: 'Break?\A' var(--n);
+  white-space: pre;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  background: none;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 17px;
+  line-height: 1;
+  color: #ffb49c;
+}
+.btn.arm {
+  color: #ffb49c;
+}
+.pouch,
+.bits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 12px;
+}
+.bit {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+}
+.bit .ico {
+  width: 36px;
+}
+.bit.still {
+  cursor: default;
+}
+.bit:not(.still):hover,
+.bit.on {
+  background: #d0a95c40;
+}
+.bit i {
+  position: absolute;
+  right: 2px;
+  bottom: -3px;
+  font-style: normal;
+  font-size: 17px;
+  text-shadow:
+    0 0 3px #000,
+    0 1px 0 #000,
+    1px 0 0 #000,
+    -1px 0 0 #000;
+}
+.set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.set .ico {
+  width: 24px;
+  flex: none;
+}
+.hole {
+  width: 14px;
+  height: 14px;
+  margin: 5px;
+  border: 3px solid #5c4a34;
+  background: #000;
+  flex: none;
+}
+.engrave {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.engrave .bits {
+  margin: 0;
+}
+.sockets {
+  display: flex;
+  gap: 8px;
+}
+.cell.socket.hole {
+  margin: 0;
+  background: none;
+}
+.btn.cut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn.cut .ico {
+  width: 30px;
+}
+.btn.cut i {
+  font-style: normal;
+}
+.btn.cut span:last-child {
+  margin-left: auto;
 }
 .grid {
   display: grid;
@@ -1142,9 +1285,12 @@ input[type='range']::-webkit-slider-thumb {
 .forging .stats {
   display: none;
 }
-.forging .cols > section:first-child {
-  flex: 0 0 216px;
+.forging .cols > .me {
+  flex: 0 0 440px;
 }
 .forging .cols > .forge {
-  flex: 0 0 330px;
+  flex: 0 0 370px;
+  max-height: 72vh;
+  overflow: hidden auto;
+  grid-auto-rows: max-content;
 }

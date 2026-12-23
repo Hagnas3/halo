@@ -508,6 +508,23 @@ const PROPS = {
       for (let i = 0; i < 12; i++) g.rock(0.3, { p: [Math.cos(i * 0.524) * 1.75, 0.1, Math.sin(i * 0.524) * 1.75], c: '#28282a', c2: '#606060' });
       g.sph(0.55, { p: [0, 0.15, 0], s: [1.4, 0.5, 1.4], c: '#ff6018', glow: 2.5, j: 0.2 });
     }),
+  bench: () =>
+    geo((g) => {
+      g.box(1.25, 0.1, 0.7, { p: [0, 0.82, 0], c: '#5c3c24', c2: '#7a5434' });
+      for (const [x, z] of [
+        [-0.52, -0.26],
+        [0.52, -0.26],
+        [-0.52, 0.26],
+        [0.52, 0.26],
+      ])
+        g.box(0.1, 0.8, 0.1, { p: [x, 0.4, z], c: '#40291a' });
+      g.box(0.4, 0.16, 0.3, { p: [-0.36, 0.95, -0.1], c: '#30384c', c2: '#50608a' });
+      ['#e8384a', '#4a80ff', '#ffc83c', '#b060ff', '#40c868'].forEach((c, i) =>
+        g.sph(0.055, { p: [-0.5 + i * 0.07, 1.05, -0.1 + (i % 2) * 0.1], c, glow: 1.8, d: 0 }),
+      );
+      g.cyl(0.14, 0.17, 0.12, { p: [0.28, 0.93, 0.05], c: '#8c949e', seg: 9 }).sph(0.08, { p: [0.28, 1.05, 0.05], c: '#dfe8ff', glow: 2, d: 0 });
+      g.cyl(0.02, 0.02, 0.5, { p: [0.55, 1.1, -0.2], c: '#c89a40' }).sph(0.07, { p: [0.55, 1.38, -0.2], c: '#ffb050', glow: 3 });
+    }),
   anvil: () =>
     geo((g) =>
       g
@@ -908,6 +925,8 @@ export class World {
       this.thing('tent', x + Math.sin(a) * d, z + Math.cos(a) * d, { rot: a + PI, solid: 1.7, see: true });
     this.smith = { x: x - 7.5, z: z + 1.5 };
     this.thing('anvil', this.smith.x, this.smith.z, { rot: 0.6, solid: 0.6 });
+    this.gems = { x: x - 5.4, z: z - 5.6 };
+    this.thing('bench', this.gems.x, this.gems.z, { rot: 0.75, solid: 0.7 });
     this.way = { x: x + 7.5, z: z - 4 };
     this.thing('portal', this.way.x, this.way.z, { rot: PI / 4 + 0.1, see: true });
     this.sage = { x: x + 3.5, z: z + 7 };
