@@ -18,6 +18,7 @@ To turn the PC on from the phone you also need a small microcontroller, such as 
 - `app/` Flutter app (Android, iOS, Windows, macOS, Linux). Add a section in `app/lib/sections.dart`.
 - `host/` Go helper that runs on the Windows PC: screen, mouse, keyboard and power.
 - `firmware/` The microcontroller's program (Arduino).
+- `game/` Gravelight, the game behind the card on the PC. See [The game](#the-game).
 
 ## Build
 
@@ -34,6 +35,17 @@ The Android app is signed with the debug key of the computer that built it. To u
 2. Build the APK with the same signing key as before, or phones will refuse it.
 3. Run `./publish.sh`. It puts the APK and its checksum on the `updates` branch, where **Settings > Check for updates** finds them. That branch only ever holds the newest version.
 4. Push to `main`. GitHub tests and builds the Windows app and puts it on the `updates-windows` branch, where the desktop app finds it the same way.
+
+## The game
+
+Gravelight is an action RPG for the PC: four classes, one shared skill tree, five lands with a boss each, and an endless mode after them. It is a program of its own, `halo-game.exe`, which Halo only opens. The game is plain JavaScript with [three.js](https://threejs.org) in `game/web`, and a small Go program puts it in a window (WebView2) and writes the save.
+
+- **Work on it:** run `go run . -dev web` in `game/` and open the address it prints. Changes show after a reload, without a build.
+- **Saves** are in `%APPDATA%\Gravelight\save.json`, with the version before it in `save.json.bak`. Updating or removing Halo leaves them alone.
+- **Models, effects and sounds** are made in code. The fonts are Grenze and Grenze Gotisch (SIL Open Font License), and three.js is under the MIT licence. Both licences are next to the files.
+- **Phone:** controls go through `G.input` in `game.js`, so touch controls can be added there.
+
+To remove the game and keep everything else, delete `game/`, `app/lib/ui/game.dart` and its lines in `app/lib/sections.dart` and `app/lib/shell.dart`, the two game steps and `game/halo-game.exe` in `.github/workflows/windows.yml`, and the game's lines in `build.ps1`. Halo 1.7.0 (commit `586fe6a`) is the last version without it.
 
 ## Turning the PC on
 

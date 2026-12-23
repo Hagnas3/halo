@@ -1,14 +1,15 @@
-# Tests and builds the Windows app. When the version is new, it replaces the
+# Tests and builds the Windows app. On main, when the version is new, it replaces the
 # "updates-windows" branch, which the desktop app updates itself from.
 name: Windows
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: windows
+  group: windows-${{ github.ref }}
 jobs:
   build:
     runs-on: windows-latest
@@ -18,7 +19,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: host/go.mod
-          cache-dependency-path: host/go.sum
+          cache-dependency-path: |
+            host/go.sum
+            game/go.sum
       - name: Test and build the helper
         working-directory: host
         run: |
@@ -26,6 +29,21 @@ jobs:
           go vet ./...
           go test ./...
           go build -trimpath -ldflags "-s -w" -o halo-host.exe .
+      - name: Test and build the game
+        working-directory: game
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go vet ./...
+          go test ./...
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o halo-game.exe .
+      - name: Open the game once
+        working-directory: game
+        env:
+          GRAVELIGHT_DATA: ${{ runner.temp }}\gravelight
+        run: |
+          $p = Start-Process .\halo-game.exe -ArgumentList '-check' -PassThru -Wait
+          Get-Content "$env:GRAVELIGHT_DATA\game.log"
+          if ($p.ExitCode -ne 0) { throw 'the game did not start' }
       - name: Get Flutter
         shell: bash
         run: |
@@ -40,6 +58,7 @@ jobs:
           flutter test
           flutter build windows --release
       - name: Publish a new version
+        if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
@@ -48,7 +67,7 @@ jobs:
           live=$(git show "$(git ls-remote "$url" updates-windows | cut -f1)":latest.json 2>/dev/null || curl -fsS "https://raw.githubusercontent.com/${{ github.repository }}/updates-windows/latest.json" || true)
           if echo "$live" | grep -q "\"version\": \"$version\""; then echo "$version is already published"; exit 0; fi
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
-          cp host/halo-host.exe app/build/windows/x64/runner/Release/
+          cp host/halo-host.exe game/halo-game.exe app/build/windows/x64/runner/Release/
           (cd app/build/windows/x64/runner/Release && 7z a -bso0 "$(cygpath -w "$out")\\Halo-Windows.zip" .)
           cd "$out"
           printf '{"version": "%s", "sha256": "%s", "size": %s}\n' "$version" "$(sha256sum Halo-Windows.zip | cut -d' ' -f1)" "$(stat -c %s Halo-Windows.zip)" > latest.json

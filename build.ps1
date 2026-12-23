@@ -12,6 +12,9 @@ function Run { param([string]$exe, [string[]]$rest) & $exe @rest; if ($LASTEXITC
 if (Get-Command go -ErrorAction SilentlyContinue) {
   Push-Location "$root\host"
   try { Run go @('build', '-trimpath', '-ldflags', '-s -w', '-o', "$out\halo-host.exe", '.') } finally { Pop-Location }
+  # The game window. Halo works without it and then shows no card for it.
+  Push-Location "$root\game"
+  try { Run go @('build', '-trimpath', '-ldflags', '-s -w -H=windowsgui', '-o', "$out\halo-game.exe", '.') } finally { Pop-Location }
 } elseif (-not (Test-Path "$out\halo-host.exe")) { throw 'dist\halo-host.exe is missing, and Go is not installed to build it.' }
 
 Push-Location "$root\app"
@@ -22,6 +25,7 @@ try {
   New-Item -ItemType Directory -Force $pc | Out-Null
   Copy-Item -Recurse -Force 'build\windows\x64\runner\Release\*' $pc
   Copy-Item -Force "$out\halo-host.exe" $pc
+  if (Test-Path "$out\halo-game.exe") { Copy-Item -Force "$out\halo-game.exe" $pc }
   if ($Apk) {
     Run flutter @('build', 'apk', '--release')
     Copy-Item -Force 'build\app\outputs\flutter-apk\app-release.apk' "$out\Halo.apk"

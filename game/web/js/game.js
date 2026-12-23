@@ -1,0 +1,888 @@
+import { G, R, TAU, clamp, col, damp, dist, rng, weighted } from './util.js';
+import { Gfx, U } from './gfx.js';
+import { Fx, RUNE, VOID } from './fx.js';
+import { Rigs } from './rigs.js';
+import { World, BIOMES } from './world.js';
+import { Audio } from './audio.js';
+import { Player } from './player.js';
+import { Boss, BOSSES } from './bosses.js';
+import { FOES, spawn } from './foes.js';
+import { after, foesIn, updateShots, updateZones } from './combat.js';
+import { CLASSES, FAUNA, RARITY, SLOTS, UNIQUES, ZONES, foeXp, makeItem, salvage } from './data.js';
+import { GLOW } from './particles.js';
+import { Save } from './save.js';
+import { UI } from './ui.js';
+
+const BAG = 40;
+const wipe = () =>
+  Object.assign(G, {
+    foes: [],
+    near: [],
+    minions: [],
+    shots: [],
+    zones: [],
+    later: [],
+    corpses: [],
+    drops: [],
+    stats: { kills: G.stats?.kills || 0 },
+  });
+wipe();
+Object.assign(G, { time: 0, stop: 0, slowFor: 0, frame: 0, state: 'title', player: null });
+G.input = { mx: 0, mz: 0, aim: { x: 0, z: 0 }, nx: 0, ny: 0, down: {}, held: new Set() };
+
+G.game = {
+  // Coming and going -----------------------------------------------------------
+  /** Fades out, changes the place, and fades in again. */
+  async travel(fn, title) {
+    if (this.moving) return;
+    this.moving = true;
+    G.gfx.fadeTo = 0;
+    await new Promise((r) => setTimeout(r, 420));
+    fn();
+    G.gfx.look.copy(G.gfx.focus);
+    this.save();
+    await new Promise((r) => setTimeout(r, 120));
+    G.gfx.fadeTo = 1;
+    this.moving = false;
+    if (title) G.ui.place(...title);
+    this.hint();
+  },
+  /** Tells a new player what to do, once in each kind of place. */
+  hint() {
+    const c = G.player?.ch,
+      k = G.world.type,
+      t = {
+        camp: 'Move with W A S D. Walk to the blue Waygate and press G.',
+        zone: 'Attack with the left mouse button and dodge with Space. Light three braziers to open the way to the boss.',
+        arena: 'Coloured ground is about to hurt. Step out of it, or dodge through.',
+      }[k];
+    if (!c || !t || c.tips[k]) return;
+    c.tips[k] = true;
+    setTimeout(() => G.player?.ch === c && G.world.type === k && G.ui.call(t, 9), 3400);
+  },
+  enter(biome, seed, type, at) {
+    wipe();
+    G.fx.clear();
+    G.gfx.dark = 0;
+    G.gfx.zoomTo = 1;
+    G.world.build(biome, seed, type);
+    G.audio.mood = biome;
+    G.audio.boss = false;
+    this.boss = null;
+    this.spots = [];
+    const p = G.player;
+    Object.assign(p, {
+      x: (at || G.world.start).x,
+      z: (at || G.world.start).z,
+      dead: 0,
+      y: 0,
+      now: null,
+      act: null,
+      dash: null,
+      rollT: 0,
+      lock: 0,
+      sky: null,
+      shell: null,
+      buffs: {},
+      px: 0,
+      pz: 0,
+      safe: 1.5,
+      chill: 0,
+      heals: 0,
+    });
+    G.gfx.focus.set(p.x, 0, p.z);
+    this.level = 1;
+  },
+  camp() {
+    return this.travel(() => {
+      this.enter('camp', 11, 'camp');
+      const w = G.world,
+        p = G.player;
+      p.hp = p.sheet.life;
+      p.mana = p.sheet.mana;
+      p.ward = p.sheet.ward;
+      p.flasks = [3, 3];
+      this.spots = [
+        { ...w.way, r: 3, name: 'The Waygate', key: 'Choose where to go', use: () => G.ui.open('map') },
+        { ...w.smith, r: 2.8, name: 'Orla, the smith', key: 'Work on your gear', use: () => G.ui.open('smith') },
+        { ...w.sage, r: 2.8, name: 'Emric, keeper of the fire', key: 'Talk', use: () => G.ui.open('sage') },
+      ];
+    }, ['Lastlight', G.player.ch.beacons.length ? `${G.player.ch.beacons.length} of 5 beacons burn` : 'The last fire in the world']);
+  },
+  /** A land to fight through. deep: how far down the endless dark. */
+  zone(id, o = {}) {
+    const c = G.player.ch,
+      z = ZONES.find((x) => x.id === id),
+      old = c.run,
+      keep = o.resume && old;
+    if (!keep)
+      c.run = {
+        id,
+        seed: (Math.random() * 1e9) | 0,
+        lvl: o.deep ? 35 + o.deep : clamp(c.lvl, z.lvl, z.top),
+        lit: [],
+        dead: [],
+        deep: o.deep || 0,
+        boss: o.deep ? R.pick(ZONES).boss : z.boss,
+      };
+    const run = c.run;
+    return this.travel(() => {
+      this.enter(run.id, run.seed, 'zone');
+      this.level = run.lvl;
+      this.populate(run);
+      this.shrines = G.world.shrines.map((s, i) => ({ ...s, i, lit: run.lit.includes(i) }));
+      for (const s of this.shrines) {
+        s.mesh = G.world.thing('brazier', s.x, s.z, { solid: 1.1 });
+        this.spots.push({
+          x: s.x,
+          z: s.z,
+          r: 3.2,
+          shrine: s,
+          name: 'Dead brazier',
+          key: 'Light it',
+          use: () => this.ambush(s),
+          off: () => s.lit || s.busy,
+        });
+      }
+      G.world.thing('gate', G.world.gate.x, G.world.gate.z, { rot: Math.PI / 4, see: true });
+      this.spots.push({ ...G.world.gate, r: 3.2, name: BOSSES[run.boss].name, key: 'Enter', use: () => this.arena(), off: () => run.lit.length < 3 });
+      for (const n of G.world.nooks) {
+        const id2 = 'c' + Math.round(n.x);
+        if (run.dead.includes(id2)) continue;
+        const m = G.world.thing('chest', n.x, n.z, { rot: R() * 6 });
+        this.spots.push({
+          x: n.x,
+          z: n.z,
+          r: 2,
+          name: 'Old chest',
+          key: 'Open',
+          id: id2,
+          use: (s) => {
+            run.dead.push(id2);
+            s.done = true;
+            G.world.group.remove(m);
+            G.fx.explode(n.x, n.z, 1.6, 'holy', { shake: 0.1 });
+            for (let i = 0; i < 4; i++) this.loot(n.x, n.z, 1);
+            this.embers(n.x, n.z, 12);
+          },
+          off: (s) => s.done,
+        });
+      }
+      if (o.resume && run.lit.length) {
+        const s = this.shrines[run.lit[run.lit.length - 1]],
+          q = G.world.near(s.x, s.z + 3);
+        Object.assign(G.player, q);
+        G.gfx.focus.set(q.x, 0, q.z);
+      }
+    }, [run.deep ? `The Deep Dark, depth ${run.deep}` : BIOMES[run.id].name, run.deep ? BIOMES[run.id].name : `Level ${run.lvl}`]);
+  },
+  arena() {
+    const run = G.player.ch.run;
+    return this.travel(() => {
+      this.enter(run.id, run.seed + 1, 'arena');
+      this.level = run.lvl;
+      const c = G.world.center,
+        p = G.player;
+      p.flasks = [3, 3];
+      p.hp = p.sheet.life;
+      p.mana = p.sheet.mana;
+      p.ward = p.sheet.ward;
+      p.safe = 3;
+      const b = (this.boss = new Boss(run.boss, c.x, c.z - 5, run.lvl + (run.deep ? 1 : 0), { tough: run.deep ? 1.15 : 1 }));
+      G.foes.push(b);
+      G.audio.boss = true;
+      G.gfx.zoomTo = 1.16;
+      G.ui.bossIn(b);
+    }, [BOSSES[run.boss].name, BOSSES[run.boss].intro]);
+  },
+  populate(run) {
+    const r = rng(run.seed + 77),
+      w = G.world,
+      spots = [],
+      cells = [];
+    for (let z = 0; z < w.n; z++)
+      for (let x = 0; x < w.n; x++) {
+        const k = z * w.n + x;
+        if (w.open[k] && !w.blocked[k]) cells.push({ x: x * 2 + 1, z: z * 2 + 1 });
+      }
+    r.shuffle(cells);
+    let gap = 10.5;
+    for (const c of cells) {
+      if (spots.length >= 38) break;
+      if (dist(c, w.start) < 17 || w.shrines.some((s) => dist(s, c) < 10) || spots.some((s) => dist(s, c) < gap)) continue;
+      spots.push(c);
+    }
+    const fauna = run.deep ? Object.values(FAUNA).flat() : FAUNA[run.id],
+      dead = new Set(run.dead);
+    spots.forEach((s, i) => {
+      const main = weighted(fauna, r),
+        size = { gnawer: [5, 8], imp: [4, 6], husk: [4, 7], brute: [1, 2], sentinel: [1, 3], worm: [1, 3], shield: [2, 3], ooze: [2, 4] }[main] || [
+          2, 4,
+        ],
+        n = r.int(...size),
+        side = r() < 0.55 ? weighted(fauna, r) : null,
+        m = side && side !== main ? r.int(1, ['gnawer', 'husk', 'imp'].includes(side) ? 3 : 1) : 0,
+        tier = r(),
+        pack = [];
+      for (let k = 0; k < n + m; k++) {
+        const id = `${i}.${k}`,
+          a = r() * TAU,
+          d = r.range(0.4, 2.8),
+          el = tier < 0.15 ? (k === 0 ? 2 : 0) : tier < 0.33 ? 1 : 0;
+        if (dead.has(id)) continue;
+        const q = w.near(s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 5),
+          f = spawn(k < n ? main : side, q.x, q.z, run.lvl);
+        f.id = id;
+        f.pack = pack;
+        if (el) f.promote(el);
+        pack.push(f);
+      }
+    });
+  },
+  /** Lighting a brazier wakes everything around it. */
+  ambush(s) {
+    const run = G.player.ch.run,
+      l = [],
+      fauna = run.deep ? Object.values(FAUNA).flat() : FAUNA[run.id];
+    s.busy = true;
+    G.ui.call('The dark comes for the flame. Hold on!');
+    G.audio.roar(0.7);
+    G.gfx.shake(0.3);
+    G.fx.mark({ x: s.x, z: s.z, r: 9, kind: RUNE, life: 24, c: '#ffb050', k: 0.8 });
+    const wave = (n, boss) => {
+      for (let i = 0; i < n; i++)
+        after(i * 0.12, () => {
+          const a = R() * TAU,
+            q = G.world.near(s.x + Math.cos(a) * R.range(6, 9), s.z + Math.sin(a) * R.range(6, 9), 6);
+          G.fx.flames(q.x, 0.1, q.z, 0.6, 14, 'shadow', 1.2, 3);
+          const f = spawn(weighted(fauna), q.x, q.z, run.lvl);
+          f.woke = true;
+          if (boss && i === 0) f.promote(2);
+          l.push(f);
+        });
+    };
+    wave(7);
+    let t = 0,
+      second = false;
+    G.zones.push({
+      t: 0,
+      life: 1e9,
+      update: (dt, z) => {
+        t += dt;
+        const p = G.player;
+        G.gfx.light(s.x, 2.2, s.z, '#ffb050', 20 + Math.min(40, t * 3), 12);
+        G.fx.flames(s.x, 1.6, s.z, 0.3, 1, 'fire', 0.6 + Math.min(1, t / 14), 2.5);
+        if (p.dead || dist(p, s) > 26) {
+          s.busy = false;
+          z.off = true;
+          for (const f of l)
+            if (!f.gone) {
+              f.quick = f.gone = true;
+              f.goneT = 0;
+            }
+          if (!p.dead) G.ui.call('The flame went out. Try again.');
+          return;
+        }
+        for (const f of l) if (!f.gone && !f.away && dist(f, s) > 24) Object.assign(f, G.world.near(s.x + R.range(-8, 8), s.z + R.range(-8, 8)));
+        const left = l.filter((f) => !f.gone).length;
+        if (!second && t > 2 && (left <= 2 || t > 14)) {
+          second = true;
+          wave(8, true);
+          t = 2;
+        } else if (second && t > 4 && !left) {
+          z.off = true;
+          this.light(s);
+        }
+      },
+    });
+  },
+  light(s) {
+    const run = G.player.ch.run,
+      p = G.player;
+    s.busy = false;
+    s.lit = true;
+    if (!run.lit.includes(s.i)) run.lit.push(s.i);
+    p.flasks = [3, 3];
+    G.fx.explode(s.x, s.z, 7, 'holy', { shake: 0.5 });
+    G.fx.embers(s.x, 1.6, s.z, 0.8, 90, 'fire', 7);
+    G.gfx.flash = 0.25;
+    G.audio.chime(4);
+    for (let i = 0; i < 3; i++) this.loot(s.x, s.z + 2.4, i ? 1 : 2);
+    this.embers(s.x, s.z + 2, 14 + run.lvl);
+    const n = run.lit.length;
+    G.ui.call(n < 3 ? `${n} of 3 braziers burn. If you fall, you wake here.` : 'All three burn. The gate is open!', 4);
+    this.save();
+  },
+
+  // Rewards ------------------------------------------------------------------------
+  credit(f) {
+    const p = G.player,
+      c = p.ch,
+      run = c.run;
+    G.stats.kills++;
+    c.kills++;
+    if (f.id && run) run.dead.push(f.id);
+    if (f.def.name === 'heartbloom' || f.def.name === 'mirror') return;
+    const gap = c.lvl - f.lvl,
+      k = gap > 4 ? Math.max(0.08, 1 - (gap - 4) * 0.13) : 1,
+      size = f.gen ? 0.4 : 1;
+    p.xp(foeXp(f.lvl) * [1, 2, 6][f.elite] * (0.55 + 0.45 * f.def.life) * k * size);
+    p.flaskK += f.elite ? 3 : size;
+    if (p.flaskK >= 9) {
+      p.flaskK = 0;
+      const i = p.flasks[0] <= p.flasks[1] ? 0 : 1;
+      if (p.flasks[i] < 3) p.flasks[i]++;
+      else if (p.flasks[1 - i] < 3) p.flasks[1 - i]++;
+    }
+    const luck = (1 + p.sheet.s.find / 100) * size;
+    if (f.elite === 2) {
+      for (let i = 0; i < 2; i++) this.loot(f.x, f.z, 1);
+      if (R() < 0.35 * luck) this.loot(f.x, f.z, 2);
+      this.embers(f.x, f.z, 6);
+    } else if (R() < (f.elite ? 0.22 : 0.085) * luck) this.loot(f.x, f.z, 0);
+    if (R() < 0.24 * size) this.embers(f.x, f.z, R.int(1, 3));
+  },
+  loot(x, z, tier = 0, unique) {
+    const c = G.player.ch,
+      luck = G.player.sheet.s.find / 4,
+      rar =
+        tier === 2
+          ? 2
+          : tier === 1
+            ? weighted([
+                [1, 62],
+                [2, 38 + luck],
+              ])
+            : undefined,
+      it = makeItem(this.level + (tier ? 1 : 0), { rar, luck, unique, cls: R() < 0.7 ? c.cls : undefined });
+    this.drop({ item: it }, x, z);
+    if (it.rar >= 2) G.audio.drop(it.rar);
+  },
+  embers(x, z, n) {
+    this.drop({ embers: n }, x, z);
+  },
+  drop(d, x, z) {
+    const a = R() * TAU,
+      q = G.world.near(x + Math.cos(a) * R.range(0.5, 1.9), z + Math.sin(a) * R.range(0.5, 1.9), 4);
+    G.drops.push({ ...d, x, z, tx: q.x, tz: q.z, t: 0 });
+  },
+  grab(d) {
+    const c = G.player.ch;
+    if (d.embers) {
+      c.embers += d.embers;
+      d.done = true;
+      G.fx.burst(d.x, 0.6, d.z, 'fire', 6, 3);
+      G.audio.ui(1);
+      return;
+    }
+    if (c.inv.length >= BAG) {
+      if (!(this.full > G.time)) {
+        this.full = G.time + 4;
+        G.ui.call('Your bag is full. Salvage something first.', 2);
+      }
+      return;
+    }
+    c.inv.push(d.item);
+    d.item.fresh = true;
+    d.done = true;
+    G.audio.drop(d.item.rar);
+    G.ui.got(d.item);
+    if (!c.eq[d.item.slot] && (d.item.slot !== 'weapon' || d.item.cls === c.cls)) {
+      this.equip(d.item, true);
+    }
+  },
+  equip(it, quiet) {
+    const c = G.player.ch;
+    if (it.slot === 'weapon' && it.cls !== c.cls) {
+      G.ui.call(`Only a ${CLASSES[it.cls].name} can use this.`, 1.8);
+      return false;
+    }
+    const i = c.inv.indexOf(it),
+      old = c.eq[it.slot];
+    if (i >= 0) old ? c.inv.splice(i, 1, old) : c.inv.splice(i, 1);
+    c.eq[it.slot] = it;
+    delete it.fresh;
+    G.player.refresh();
+    if (!quiet) G.audio.ui(1);
+    return true;
+  },
+  scrap(l) {
+    const c = G.player.ch;
+    let n = 0;
+    for (const it of l) {
+      const i = c.inv.indexOf(it);
+      if (i >= 0) {
+        c.inv.splice(i, 1);
+        n += salvage(it);
+      }
+    }
+    c.embers += n;
+    if (n) G.audio.hit('block');
+    return n;
+  },
+  bossDown(b) {
+    const c = G.player.ch,
+      run = c.run,
+      p = G.player;
+    b.deadT = 0;
+    G.audio.boss = false;
+    G.gfx.dark = 0;
+    G.zones.length = 0;
+    G.later.length = 0;
+    G.fx.tele.length = 0;
+    G.shots = G.shots.filter((s) => s.team);
+    for (const f of G.foes)
+      if (f !== b && !f.gone) {
+        f.gone = f.quick = true;
+        f.goneT = 0;
+      }
+    G.stop = 0.25;
+    G.slowFor = 2.2;
+    G.gfx.flash = 0.7;
+    G.gfx.shake(1);
+    p.safe = 6;
+    G.ui.bossOut(true);
+    for (let i = 0; i < 9; i++)
+      after(i * 0.2, () => {
+        G.fx.explode(b.x + R.range(-1.5, 1.5), b.z + R.range(-1.5, 1.5), 2.4, 'holy', { shake: 0.25, y: R.range(0.5, 3) });
+      });
+    after(2, () => {
+      G.fx.explode(b.x, b.z, 9, 'holy', { shake: 1 });
+      G.gfx.ripple(b.x, 1, b.z, 0.09);
+      G.fx.embers(b.x, 1, b.z, 2, 160, 'holy', 9);
+      G.audio.level_up();
+      for (let i = 0; i < 6; i++) this.loot(b.x, b.z, i < 2 ? 2 : 1);
+      this.embers(b.x, b.z, 40 + run.lvl * 3);
+      const own = UNIQUES.filter((u) => u.boss === b.id),
+        first = !run.deep && !c.beacons.includes(run.id);
+      if (first || R() < 0.3) this.loot(b.x, b.z, 0, R.pick(own));
+    });
+    p.xp(foeXp(b.lvl) * 45);
+    c.kills++;
+    if (run.deep) c.deep = Math.max(c.deep, run.deep);
+    const id = run.id,
+      deep = run.deep;
+    let first = false;
+    if (!deep && !c.beacons.includes(id)) {
+      c.beacons.push(id);
+      first = true;
+    }
+    c.run = null;
+    this.save();
+    after(4.2, () => {
+      const w = G.world.center;
+      G.world.thing('portal', w.x, w.z, { rot: Math.PI / 4, see: true });
+      G.fx.explode(w.x, w.z, 3, 'light', { shake: 0.2 });
+      this.spots.push({ x: w.x, z: w.z, r: 3, name: 'Way back', key: 'Return to Lastlight', use: () => this.camp() });
+      G.gfx.zoomTo = 1;
+      G.ui.beacon(first, deep, id);
+    });
+  },
+  died(src) {
+    const c = G.player.ch,
+      lost = Math.round(c.xp * 0.1);
+    c.xp -= lost;
+    c.deaths++;
+    G.slowFor = 1.5;
+    G.gfx.shake(0.8);
+    this.save();
+    setTimeout(() => G.state === 'play' && G.player.dead && G.ui.fallen(src, lost), 1700);
+  },
+  /** After a fall: back to the last brazier, or to the boss's door. */
+  rise() {
+    const c = G.player.ch,
+      p = G.player;
+    G.ui.bossOut();
+    p.hp = p.sheet.life;
+    p.mana = p.sheet.mana;
+    p.ward = p.sheet.ward;
+    p.flasks = [3, 3];
+    if (!c.run) return this.camp();
+    return G.world.type === 'arena' ? this.arena() : this.zone(c.run.id, { resume: true });
+  },
+  save() {
+    const c = G.player?.ch;
+    if (c) {
+      c.seen = Date.now();
+      if (!Save.data.chars.includes(c)) Save.data.chars.push(c);
+    }
+    Save.store();
+  },
+  play(ch) {
+    ch.slots ||= ['basic'];
+    G.player = new Player(ch);
+    G.state = 'play';
+    G.ui.hud(true);
+    return this.camp();
+  },
+  quit() {
+    this.save();
+    return this.travel(() => {
+      G.player = null;
+      G.state = 'title';
+      G.ui.hud(false);
+      this.backdrop();
+      G.ui.title();
+    });
+  },
+  /** The scene behind the title. */
+  backdrop() {
+    wipe();
+    G.fx.clear();
+    this.spots = [];
+    G.gfx.dark = 0;
+    G.gfx.zoomTo = 0.8;
+    G.world.build('camp', 11, 'camp');
+    G.audio.mood = 'camp';
+    G.audio.boss = false;
+    G.gfx.focus.set(G.world.center.x - 3.2, 0, G.world.center.z - 3.2);
+    G.gfx.look.copy(G.gfx.focus);
+  },
+  mods: { FOES },
+};
+
+// Each frame ------------------------------------------------------------------------
+const NPCS = { t: 0 };
+/** The chosen class steps up to the fire while a character is made. */
+function model(dt) {
+  const k = G.ui.model,
+    w = G.world,
+    g = G.gfx,
+    s = Math.sin(g.yaw),
+    c = Math.cos(g.yaw),
+    x = w.center.x + s * 5.2,
+    z = w.center.z + c * 5.2;
+  g.zoomTo = k ? 0.38 : 0.8;
+  if (!k) {
+    g.focus.set(w.center.x - s * 4.6, 0, w.center.z - c * 4.6);
+    return;
+  }
+  const q = innerWidth > 900 ? 2.9 : 0;
+  g.focus.set(x + c * q, 0, z - s * q);
+  if (NPCS.k !== k) {
+    NPCS.k = k;
+    NPCS.a = 0;
+    G.fx.explode(x, z, 1.6, { warden: 'phys', stalker: 'poison', cinder: 'fire', grave: 'shadow' }[k], { shake: 0.05 });
+  }
+  NPCS.a += dt;
+  const u = (NPCS.a % 4.5) / 0.9;
+  G.gfx.light(x + s * 2, 3, z + c * 2, '#ffd8b0', 34, 9);
+  G.rigs.add(k, {
+    x,
+    z,
+    rot: g.yaw + 0.35,
+    clock: NPCS.t,
+    seed: 0,
+    walk: 0,
+    run: 0,
+    scale: 1,
+    act: u < 1 ? { n: { warden: 'slam', stalker: 'bow', cinder: 'cast', grave: 'cast' }[k], t: u } : null,
+  });
+}
+export function tick(dt, real) {
+  const p = G.player,
+    g = G.game;
+  G.time += dt;
+  G.frame++;
+  const c = p ? p : G.gfx.focus;
+  G.world.update(dt, c);
+  if (G.world.type === 'camp') campLife(dt);
+  if (!p) model(dt);
+  if (p) {
+    const I = G.input,
+      y = G.gfx.yaw,
+      r = (I.down.right ? 1 : 0) - (I.down.left ? 1 : 0),
+      u = (I.down.up ? 1 : 0) - (I.down.down ? 1 : 0);
+    I.mx = r * Math.cos(y) - u * Math.sin(y);
+    I.mz = -r * Math.sin(y) - u * Math.cos(y);
+    G.gfx.pick(I.nx, I.ny, I.aim);
+    if (G.state === 'play' && !p.dead) {
+      for (let i = 0; i < 6; i++) if (I.held.has(i) && !(G.world.type === 'camp' && !I.free)) p.use(i);
+    }
+    p.update(dt);
+    G.near = G.foes.filter((f) => !f.gone && Math.abs(f.x - p.x) < 24 && Math.abs(f.z - p.z) < 24);
+    for (let i = G.foes.length - 1; i >= 0; i--) {
+      const f = G.foes[i];
+      if (f.gone || f.boss || (Math.abs(f.x - p.x) < 32 && Math.abs(f.z - p.z) < 32)) {
+        if (!f.update(dt)) G.foes.splice(G.foes.indexOf(f), 1);
+      }
+    }
+    for (const m of [...G.minions]) m.update(dt);
+    updateZones(dt);
+    updateShots(dt);
+    drops(dt, p);
+    p.draw();
+    for (const f of G.foes)
+      if (Math.abs(f.x - p.x) < 26 && Math.abs(f.z - p.z) < 26) {
+        f.draw();
+        if (f.elite === 2 && !f.gone && R() < dt * 8) G.fx.embers(f.x, 0.2, f.z, f.r, 1, 'fire', 1.6);
+      }
+    for (const m of G.minions) m.draw?.();
+    for (const s of G.shots) G.rigs.add(s.rig, s);
+    const lead = 0.13,
+      ax = clamp(I.aim.x - p.x, -9, 9),
+      az = clamp(I.aim.z - p.z, -9, 9);
+    G.gfx.focus.set(p.x + ax * lead, 0, p.z + az * lead);
+    if (g.boss && !g.boss.gone) {
+      const b = g.boss,
+        far = clamp(dist(b, p) / 22),
+        k = 0.2 + far * 0.2;
+      G.gfx.zoomTo = 1.1 + far * 0.24;
+      G.gfx.focus.x += (b.x - p.x) * k;
+      G.gfx.focus.z += (b.z - p.z) * k;
+    }
+    g.spot = null;
+    if (!p.dead) for (const s of g.spots) if (!s.off?.(s) && dist(s, p) < s.r && (!g.spot || dist(s, p) < dist(g.spot, p))) g.spot = s;
+    for (const s of g.shrines || [])
+      if (s.lit && G.world.type === 'zone' && dist(s, p) < 28) {
+        G.gfx.light(s.x, 2.4, s.z, '#ffb050', 46, 14);
+        if (R() < dt * 50) G.fx.flames(s.x, 1.6, s.z, 0.35, 1, 'fire', 1.7, 3.2);
+        if (R() < dt * 8) G.fx.embers(s.x, 1.8, s.z, 0.3, 1, 'fire', 3);
+      }
+    const run = p.ch.run,
+      w = G.world;
+    if (w.type === 'zone' && run?.lit.length >= 3 && dist(w.gate, p) < 28) {
+      G.gfx.light(w.gate.x, 2, w.gate.z, '#a070ff', 40, 12);
+      if (R() < dt * 24) G.fx.motes(w.gate.x, 1.8, w.gate.z, 1.8, 1, 'shadow');
+      if (!w.gm || w.gm.t > 0.8) w.gm = G.fx.mark({ x: w.gate.x, z: w.gate.z, r: 2.2, kind: VOID, life: 1.2, c: '#a070ff', fin: 0.4, fout: 0.4 });
+    }
+    if (!p.dead) p.ch.time += real;
+    if ((g.auto = (g.auto || 0) + real) > 20) {
+      g.auto = 0;
+      g.save();
+    }
+  }
+  // A darker world, for the fights that ask for it.
+  const m = G.world.b.mood,
+    d = (g.darkness = damp(g.darkness || 0, G.gfx.dark || 0, 2.5, dt));
+  G.gfx.sun.intensity = m.sunI * (1 - d * 0.97);
+  G.gfx.hemi.intensity = m.hemiI * (1 - d * 0.93);
+  G.fx.update(dt);
+  G.rigs.done();
+}
+function campLife(dt) {
+  const w = G.world,
+    c = w.center,
+    n = G.player?.ch.beacons.length ?? 2,
+    k = 1 + n * 0.16;
+  NPCS.t += dt;
+  if (R() < dt * 55 * k) G.fx.flames(c.x, 0.3, c.z, 0.85 * k, 1, 'fire', 2.1 * k, 4.2);
+  if (R() < dt * 16) G.fx.embers(c.x, 0.8, c.z, 0.9, 1, 'fire', 4);
+  if (R() < dt * 4) G.fx.smoke(c.x, 3.4, c.z, '#201c1a', 1, 0.7, 2.4, 2.4, 0.5);
+  G.gfx.light(c.x, 2.6, c.z, '#ff8a38', 95 * k + Math.sin(NPCS.t * 9) * 7, 26);
+  const look = G.player || c,
+    stand = (rig, s, o) =>
+      G.rigs.add(rig, {
+        x: s.x + (o.dx || 0),
+        z: s.z + (o.dz || 0),
+        rot: Math.atan2(look.x - s.x, look.z - s.z),
+        clock: NPCS.t,
+        seed: o.seed,
+        walk: 0,
+        run: 0,
+        scale: o.s || 1,
+        tint: o.tint,
+        act: o.act,
+      });
+  if (w.smith) {
+    const u = (NPCS.t * 0.55) % 1;
+    stand('warden', w.smith, { dx: -1.1, dz: -0.3, seed: 2, tint: [1.15, 0.8, 0.65], s: 1.02, act: { n: 'swing', t: u } });
+    if (u > 0.5 && !NPCS.hit) {
+      NPCS.hit = true;
+      G.fx.spray(w.smith.x, 1.1, w.smith.z, R() * TAU, 'fire', 7, 4, 3);
+      if (G.player && dist(G.player, w.smith) < 9) G.audio.hit('block', w.smith.x, w.smith.z);
+    }
+    if (u < 0.5) NPCS.hit = false;
+    stand('cinder', w.sage, { seed: 4, tint: [0.8, 0.85, 1.1] });
+    G.fx.p.emit({
+      p: [w.way.x + R.range(-1, 1), 1.8 + R.range(-1, 1), w.way.z + R.range(-1, 1)],
+      life: 0.8,
+      s0: 0.35,
+      s1: 0.05,
+      c0: col('#5080e0', 0.7),
+      k: GLOW,
+    });
+    G.gfx.light(w.way.x, 1.8, w.way.z, '#6090ff', 20, 8);
+  }
+}
+function drops(dt, p) {
+  for (let i = G.drops.length - 1; i >= 0; i--) {
+    const d = G.drops[i];
+    d.t += dt;
+    const u = clamp(d.t / 0.45);
+    if (u < 1) {
+      d.y = Math.sin(u * Math.PI) * 1.6;
+      d.x += (d.tx - d.x) * Math.min(1, dt * 7);
+      d.z += (d.tz - d.z) * Math.min(1, dt * 7);
+    } else d.y = 0;
+    const e = dist(d, p),
+      r = d.item ? d.item.rar : 0,
+      c = d.embers ? '#ff9a40' : RARITY[r].c;
+    if (d.t > 0.5 && !p.dead) {
+      if (e < (d.embers ? 3.2 : 1.5)) {
+        if (d.embers && e > 0.6) {
+          d.x += ((p.x - d.x) / e) * dt * 14;
+          d.z += ((p.z - d.z) / e) * dt * 14;
+        } else G.game.grab(d);
+      }
+    }
+    if (d.done) {
+      G.drops.splice(i, 1);
+      continue;
+    }
+    if (e > 30) continue;
+    G.rigs.add('loot', {
+      x: d.x,
+      y: (d.y || 0) + 0.15 + Math.sin(d.t * 3) * 0.06,
+      z: d.z,
+      rot: d.t * 1.5,
+      clock: 0,
+      seed: 0,
+      scale: d.embers ? 0.6 : 0.8 + r * 0.14,
+      tint: col(c, 1),
+    });
+    if (r >= 2) {
+      G.gfx.light(d.x, 1, d.z, c, r === 3 ? 26 : 12, 6);
+      G.fx.p.emit({
+        p: [d.x + R.range(-0.05, 0.05), 0.2, d.z + R.range(-0.05, 0.05)],
+        v: [0, 9, 0],
+        life: 0.42,
+        s0: 0.12 + r * 0.03,
+        s1: 0.02,
+        c0: col(c, 1.4),
+        k: GLOW,
+      });
+      if (R() < dt * 8) G.fx.embers(d.x, 0.3, d.z, 0.3, 1, r === 3 ? 'fire' : 'holy', 2);
+    }
+  }
+}
+
+// Start ------------------------------------------------------------------------------
+const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' },
+  SLOT = { KeyQ: 2, KeyE: 3, KeyR: 4, KeyF: 5 };
+export const SLOT_KEYS = ['LMB', 'RMB', 'Q', 'E', 'R', 'F'];
+function listen() {
+  const I = G.input,
+    live = () => G.state === 'play' && !G.ui.panel;
+  addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (
+      ['F5', 'F7'].includes(e.key) ||
+      (e.ctrlKey && !['c', 'v'].includes(e.key.toLowerCase())) ||
+      e.key === 'Tab' ||
+      e.key === ' ' ||
+      e.key === 'Alt'
+    )
+      e.preventDefault();
+    if (e.ctrlKey || e.repeat) return;
+    if (e.key === 'F11') {
+      e.preventDefault();
+      fullscreen();
+      return;
+    }
+    if (KEYS[e.code]) I.down[KEYS[e.code]] = true;
+    if (e.code in SLOT && live()) I.held.add(SLOT[e.code]);
+    if (G.state !== 'play') return;
+    if (e.code === 'Space' && live()) G.player.roll();
+    if (e.code === 'Digit1' && live()) G.player.flask(0);
+    if (e.code === 'Digit2' && live()) G.player.flask(1);
+    if (e.code === 'KeyG' && live() && G.game.spot) G.game.spot.use(G.game.spot);
+    if (e.code === 'KeyI' || e.code === 'Tab') G.ui.toggle('bag');
+    if (e.code === 'KeyT') G.ui.toggle('tree');
+    if (e.code === 'KeyM') G.ui.toggleMap();
+    if (e.code === 'Escape') G.ui.panel ? G.ui.close() : G.ui.open('menu');
+  });
+  addEventListener('keyup', (e) => {
+    if (KEYS[e.code]) I.down[KEYS[e.code]] = false;
+    if (e.code in SLOT) I.held.delete(SLOT[e.code]);
+  });
+  addEventListener('pointermove', (e) => {
+    I.nx = (e.clientX / innerWidth) * 2 - 1;
+    I.ny = 1 - (e.clientY / innerHeight) * 2;
+  });
+  const cv = document.getElementById('view');
+  cv.addEventListener('pointerdown', (e) => {
+    G.audio.start();
+    if (!live()) return;
+    if (G.world.type === 'camp' && G.game.spot && e.button === 0) {
+      G.game.spot.use(G.game.spot);
+      return;
+    }
+    if (e.button === 0) I.held.add(0);
+    if (e.button === 2) I.held.add(1);
+  });
+  addEventListener('pointerup', (e) => {
+    if (e.button === 0) I.held.delete(0);
+    if (e.button === 2) I.held.delete(1);
+  });
+  addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+  addEventListener('blur', () => {
+    I.down = {};
+    I.held.clear();
+    if (G.state === 'play' && !G.ui.panel && !G.player.dead && !G.test) G.ui.open('menu');
+  });
+  addEventListener('pagehide', () => G.player && G.game.save());
+  addEventListener('pointerdown', () => G.audio.start(), { once: true });
+}
+export function fullscreen() {
+  if (window.gravelightFullscreen) window.gravelightFullscreen();
+  else if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+export async function boot() {
+  const data = await Save.load(),
+    q = new URLSearchParams(location.search);
+  G.test = q.has('test');
+  G.audio = new Audio();
+  Object.assign(G.audio, { vol: data.set.vol, mus: data.set.mus });
+  G.gfx = new Gfx(document.getElementById('view'), q.get('q') || data.set.quality);
+  G.gfx.shakeOn = data.set.shake;
+  G.fx = new Fx(G.gfx.scene);
+  G.rigs = new Rigs(G.gfx.scene);
+  G.world = new World(G.gfx.scene);
+  G.ui = new UI();
+  G.game.backdrop();
+  listen();
+  let last = performance.now(),
+    bad = 0;
+  const frame = (now) => {
+    requestAnimationFrame(frame);
+    const real = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (real <= 0) return;
+    step(real);
+    G.gfx.render();
+    G.ui.frame(real);
+    G.fps = damp(G.fps || 60, 1 / real, 2, real);
+    if (G.state === 'play' && !document.hidden) {
+      bad = G.fps < 32 ? bad + real : 0;
+      if (bad > 9 && data.set.quality !== 'low' && !G.warned) {
+        G.warned = true;
+        G.ui.call('Running slowly? Lower the graphics in the menu (Esc).', 5);
+      }
+    }
+  };
+  G.step = step;
+  G.gfx.renderer.compileAsync?.(G.gfx.scene, G.gfx.camera).catch(() => {});
+  document.body.classList.add('ready');
+  G.ui.title();
+  if (!G.test || !q.has('still')) requestAnimationFrame(frame);
+  // In a browser window, tell the program behind it that the game is still open.
+  if (q.has('k')) setInterval(() => fetch('/alive').catch(() => {}), 20000);
+  setTimeout(
+    () => window.gravelightReady?.(`${G.gfx.renderer.getContext().getParameter(7937)}, ${G.gfx.renderer.info.render.triangles} triangles`),
+    1500,
+  );
+}
+function step(real) {
+  const pause = G.state === 'play' && G.ui.panel;
+  if (G.stop > 0) G.stop -= real;
+  if (G.slowFor > 0) G.slowFor -= real;
+  G.gfx.slow = G.slowFor > 0 ? 1 : 0;
+  const dt = pause ? 0 : G.stop > 0 ? real * 0.04 : G.slowFor > 0 ? real * 0.3 : real;
+  if (dt) tick(dt, real);
+  G.gfx.update(dt, real);
+}
+export { BAG, SLOTS, U, foesIn };
