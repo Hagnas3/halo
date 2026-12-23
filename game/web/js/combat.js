@@ -22,7 +22,7 @@ export function hurt(f, dmg, type, o = {}) {
   if (f.gone || f.away) return 0; const p = G.player, s = p.sheet, own = !o.foe;
   if (f.immune) { if (R() < 0.3) G.ui.float(f.x, f.top, f.z, 'Immune', '#a0a8b0', 13); return 0; }
   let v = dmg, crit = false; const n = o.dir ?? angTo(p, f);
-  if (f.block && !o.dot && f.block(n)) { G.fx.spray(f.x + Math.sin(f.rot) * 0.8, 1.2, f.z + Math.cos(f.rot) * 0.8, f.rot, 'phys', 6, 6); G.audio.hit('block', f.x, f.z); if (o.stun) f.jolt((o.stun || 0) * 2); if (R() < 0.3) G.ui.float(f.x, f.top, f.z, 'Blocked', '#a0a8b0', 13); return 0; }
+  if (f.block && !o.dot && f.block(n)) { G.fx.spray(f.x + Math.sin(f.rot) * 0.8, 1.2, f.z + Math.cos(f.rot) * 0.8, f.rot, 'phys', 6, 6); G.audio.hit('block', f.x, f.z); f.jolt(8 + (o.stun || 0) * 2); if (R() < 0.3) G.ui.float(f.x, f.top, f.z, 'Blocked', '#a0a8b0', 13); return 0; }
   if (own && !o.dot && !o.minion) { crit = o.crit || p.sure || R() * 100 < s.crit + (o.critUp || 0); if (crit) { v *= s.critM; if (p.sure) p.sure = false; } }
   if (f.shock > 0) v *= 1.25; if (f.stun > 0 && f.boss) v *= 1.5; if (f.open > 0) v *= 2; if (own && s.f.has('shatterer') && (f.chill > 0 || f.frozen > 0)) v *= 1.6; v *= 1 - (f.res?.[type] || 0) - (f.guard > 0 ? 0.5 : 0);
   if (f.shell > 0) { const a = Math.min(f.shell, v); f.shell -= a; v -= a; if (f.shell <= 0) { G.fx.shards(f.x, 1.2, f.z, 16, 6, 'holy'); f.shell = 0; } }
@@ -37,7 +37,7 @@ export function hurt(f, dmg, type, o = {}) {
     ail(f, type, v, o.ail ?? 1);
     if (own) { if (s.leech) p.heal((v * s.leech) / 100, true); if (crit && s.f.has('roots') && !p.rootAt) { p.rootAt = 0.35; for (let i = 0; i < 5; i++) G.fx.spike('root', f.x + R.range(-1, 1), f.z + R.range(-1, 1), { s: R.range(0.8, 1.3), delay: i * 0.03 }); foesIn(f.x, f.z, 2.4).forEach((e) => hurt(e, roll(0.6, 'phys'), 'phys', { dot: true })); } }
   }
-  G.ui.damage(f, v, type, crit, o.dot); if (f.hp <= 0) die(f, type, o);
+  G.ui.damage(f, v, type, crit, o.dot); if (f.hp <= 0 && !f.gone) die(f, type, o);
   return v;
 }
 /** Burning, chill and freeze, shock, poison. */
@@ -91,7 +91,7 @@ function trail(s, dt) {
 }
 export function updateShots(dt) {
   for (let i = G.shots.length - 1; i >= 0; i--) {
-    const s = G.shots[i]; s.t += dt; s.clock += dt; let off = s.t > s.life;
+    const s = G.shots[i]; if (!s) continue; s.t += dt; s.clock += dt; let off = s.t > s.life;
     if (s.home && s.t > 0.15) { const t = s.team ? nearest(s.x, s.z, 11, s.hits) : G.player; if (t) { s.rot = turnTo(s.rot, angTo(s, t), s.home * dt); s.vx = Math.sin(s.rot) * s.v; s.vz = Math.cos(s.rot) * s.v; } }
     s.move?.(s, dt); if (s.acc) { s.v = Math.max(0, s.v + s.acc * dt); s.vx = Math.sin(s.rot) * s.v; s.vz = Math.cos(s.rot) * s.v; }
     s.x += s.vx * dt; s.z += s.vz * dt; if (s.trail) trail(s, dt); if (s.light) G.gfx.light(s.x, 1.4, s.z, HUE[s.light][1], s.lightK || 9, 6);
@@ -105,12 +105,12 @@ export function updateShots(dt) {
         s.hit?.(t, s); if (s.pierce-- <= 0) { off = true; break; }
       }
     }
-    if (off) { G.shots.splice(i, 1); if (s.end) s.end(s); else if (s.trail && s.trail !== 'none') G.fx.burst(s.x, s.y, s.z, s.trail, 6, 4); else if (s.wall) G.fx.spray(s.x, s.y, s.z, s.rot + Math.PI, 'phys', 4, 4); }
+    if (off) { const at = G.shots.indexOf(s); if (at >= 0) G.shots.splice(at, 1); if (s.end) s.end(s); else if (s.trail && s.trail !== 'none') G.fx.burst(s.x, s.y, s.z, s.trail, 6, 4); else if (s.wall) G.fx.spray(s.x, s.y, s.z, s.rot + Math.PI, 'phys', 4, 4); }
   }
 }
 export function updateZones(dt) {
-  for (let i = G.later.length - 1; i >= 0; i--) if ((G.later[i].t -= dt) <= 0) { const [l] = G.later.splice(i, 1); l.fn(); }
-  for (let i = G.zones.length - 1; i >= 0; i--) { const z = G.zones[i]; if (!z) continue; z.t += dt; z.update?.(dt, z); if (z.t >= z.life || z.off) { G.zones.splice(G.zones.indexOf(z), 1); z.end?.(z); } }
+  for (let i = G.later.length - 1; i >= 0; i--) if (G.later[i] && (G.later[i].t -= dt) <= 0) { const [l] = G.later.splice(i, 1); l.fn(); }
+  for (let i = G.zones.length - 1; i >= 0; i--) { const z = G.zones[i]; if (!z) continue; z.t += dt; z.update?.(dt, z); if (z.t >= z.life || z.off) { const at = G.zones.indexOf(z); if (at >= 0) G.zones.splice(at, 1); z.end?.(z); } }
   for (let i = G.corpses.length - 1; i >= 0; i--) { const c = G.corpses[i]; if (c.used || c.f.goneT > 11) G.corpses.splice(i, 1); }
 }
 /** Every `gap` seconds, as part of a zone. */

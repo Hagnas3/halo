@@ -64,7 +64,7 @@ ${figure ? 'float dn=vn(vP.xy*2.+vP.z*1.7)*.7+vn(vP.zy*5.)*.3;float de=vFx.z*1.1
 totalEmissiveRadiance+=diffuseColor.rgb*vGlow;
 float rim=pow(1.-clamp(dot(normalize(normal),normalize(vViewPosition)),0.,1.),3.);
 totalEmissiveRadiance+=uRim*rim*${figure ? '1.' : '.25'}*(.15+diffuseColor.rgb);
-${figure ? `
+${figure ? `totalEmissiveRadiance+=diffuseColor.rgb*.1;
 if(vFx.y>0.){diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.35,.62,.85),vFx.y*.8);totalEmissiveRadiance+=vec3(.1,.35,.6)*vFx.y*(rim*2.+.12);}
 totalEmissiveRadiance+=vec3(1.,.82,.6)*vFx.x*1.1;
 if(vFx.z>0.)totalEmissiveRadiance+=vec3(4.,1.3,.25)*smoothstep(-.16,0.,de);
@@ -135,6 +135,7 @@ export class Gfx {
   /** Where the mouse points on the ground. */
   pick(nx, ny, out) {
     const v = new T.Vector3(nx, ny, 0.5).unproject(this.camera).sub(this.camera.position), t = -(this.camera.position.y - 0.9) / v.y;
+    if (!Number.isFinite(t)) return out;
     out.x = this.camera.position.x + v.x * t; out.z = this.camera.position.z + v.z * t; return out;
   }
   toScreen(x, y, z) { const v = (this._v ||= new T.Vector3()).set(x, y, z).project(this.camera); return { x: (v.x / 2 + 0.5) * innerWidth, y: (0.5 - v.y / 2) * innerHeight, on: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.15 }; }

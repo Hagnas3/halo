@@ -13,7 +13,7 @@ const spiral = (b, n, rot, v, rig, type, m, o = {}) => { for (let i = 0; i < n; 
 function wave(b, x, z, speed, max, dmg, type, c) { const hit = new Set(); let r = 1; zone({ life: max / speed, update(dt, q) { const o = r; r += speed * dt; if (!q.m) q.m = 0; q.m += dt; if (q.m > 0.03) { q.m = 0; G.fx.mark({ x, z, r: r + 0.3, kind: HOOP, life: 0.13, c, k: 2.6, fin: 0, fout: 0.1 }); } const n = Math.ceil(r * 1.6); for (let i = 0; i < n * 0.5; i++) { const a = R() * TAU; G.fx.p.emit({ p: [x + Math.cos(a) * r, 0.2, z + Math.sin(a) * r], v: [Math.cos(a) * speed * 0.5, R.range(1, 3), Math.sin(a) * speed * 0.5], life: 0.3, s0: 0.2, s1: 0.04, c0: col(c, 3), k: 0 }); } for (const t of allies()) { const d = Math.hypot(t.x - x, t.z - z); if (!hit.has(t) && d > o - 0.35 && d < r + 0.35) { hit.add(t); strike(t, dmg, type, b); } } } }); }
 
 export const BOSSES = {
-  stag: { name: 'Hollowhorn, the Antlered King', rig: 'stag', life: 30, dmg: 1.5, speed: 4, r: 1.5, scale: 1, top: 4.6, blood: 'blood', gib: '#40352a', intro: 'The wood holds its breath.',
+  stag: { name: 'Hollowhorn, the Antlered King', rig: 'stag', life: 34, dmg: 1.5, speed: 4, r: 1.5, scale: 1, top: 4.6, blood: 'blood', gib: '#40352a', intro: 'The wood holds its breath.',
     *script(b) {
       for (;;) {
         const d = dist(b, P()), low = b.hp < b.max * 0.5;
@@ -35,12 +35,12 @@ export const BOSSES = {
       b.immune = false; b.say('The roots let go.'); b.stunBar = 1e3; b.jolt(1); yield 0.1;
     } },
 
-  choir: { name: 'The Bone Choir', rig: 'choir', life: 34, dmg: 1.35, speed: 2.6, r: 1.3, scale: 0.95, top: 4.8, blood: 'phys', gib: '#cfc6a8', float: true, intro: 'Three mouths. One hymn.',
+  choir: { name: 'The Bone Choir', rig: 'choir', life: 52, dmg: 1.35, speed: 2.6, r: 1.3, scale: 0.95, top: 4.8, blood: 'phys', gib: '#cfc6a8', float: true, intro: 'Three mouths. One hymn.',
     *script(b) {
       let n = 0; for (;;) {
         const low = b.hp < b.max * 0.5, a = ['verse', 'waves', 'beams', 'lament', 'verse', 'dead'][n++ % 6];
         if (a === 'verse') { // Each skull sings one third. The silent third is safe.
-          b.mode = 'still'; b.say('Stand where the silence is.', 1.6); const rot = R() * TAU; for (let i = 0; i < (low ? 6 : 4); i++) { const quiet = R.int(0, 2), T = low ? 0.95 : 1.25; b.anim('cast', T); for (let k = 0; k < 3; k++) if (k !== quiet) { const h = rot + (k / 3) * TAU; warn({ kind: CONE, x: b.x, z: b.z, r: 20, h: TAU / 6, rot: h, c: '#40ffa0' }, T, () => { for (let q = 0; q < 26; q++) { const o = h + R.range(-1, 1), u = R.range(2, 19); G.fx.flames(b.x + Math.sin(o) * u, 0.1, b.z + Math.cos(o) * u, 0.5, 2, 'poison', 1.5, 5); } G.audio.sing(k, b.x, b.z); G.gfx.shake(0.25); for (const t of allies()) if (inCone(b, t, h, 20, TAU / 6 - 0.04)) strike(t, b.dmg * 1.15, 'shadow', b); }, b); } yield T + 0.12; } yield 0.8; }
+          b.mode = 'still'; b.say('Stand where the silence is.', 1.6); const rot = R() * TAU; for (let i = 0; i < (low ? 6 : 4); i++) { const quiet = R.int(0, 2), T = low ? 0.95 : 1.25; b.anim('cast', T); for (let k = 0; k < 3; k++) if (k !== quiet) { const h = rot + (k / 3) * TAU; warn({ kind: CONE, x: b.x, z: b.z, r: 20, h: TAU / 6, rot: h, c: '#40ffa0' }, T, () => { for (let q = 0; q < 15; q++) { const o = h + R.range(-1, 1), u = R.range(2, 19); G.fx.flames(b.x + Math.sin(o) * u, 0.1, b.z + Math.cos(o) * u, 0.5, 2, 'poison', 1.5, 5); } G.audio.sing(k, b.x, b.z); G.gfx.shake(0.25); for (const t of allies()) if (inCone(b, t, h, 20, TAU / 6 - 0.04)) strike(t, b.dmg * 1.15, 'shadow', b); }, b); } yield T + 0.12; } yield 0.8; }
         if (a === 'waves') { b.mode = 'still'; b.say('Dodge through the ring.', 1.4); for (let i = 0; i < (low ? 4 : 3); i++) { b.anim('roar', 1.1); G.fx.motes(b.x, 2, b.z, 4, 24, 'poison'); yield 0.55; G.audio.sing(i % 3, b.x, b.z); wave(b, b.x, b.z, low ? 10 : 8.5, 21, b.dmg * 0.95, 'shadow', '#50ffb0'); yield low ? 0.55 : 0.85; } yield 0.9; }
         if (a === 'beams') { b.mode = 'still'; const n2 = low ? 4 : 3, s = R() < 0.5 ? 1 : -1; let h = b.rot + 0.5; for (let i = 0; i < n2; i++) warn({ kind: LINE, x: b.x, z: b.z, r: 1, len: 20, rot: h + (i / n2) * TAU, c: '#40ffa0' }, 1, () => {}, b); b.anim('cast', 1.4); yield 1; const live = { on: true }, end = (i) => { const o = h + (i / n2) * TAU; let L = 2; while (L < 20 && G.world.free(b.x + Math.sin(o) * L, b.z + Math.cos(o) * L) && !G.world.things.some((t) => Math.hypot(b.x + Math.sin(o) * L - t.x, b.z + Math.cos(o) * L - t.z) < t.r + 0.1)) L += 0.4; return [o, L]; }; for (let i = 0; i < n2; i++) G.fx.bolts.push({ a: [0, 0, 0], b: [0, 0, 0], c: col('#40ffa0', 2.6), w: 0.4, j: 0, forks: 0, life: 99, t: 0, live: () => { if (!live.on || !alive(b) || b.stun > 0) return null; const [o, L] = end(i); return [[b.x, 1.2, b.z], [b.x + Math.sin(o) * L, 1, b.z + Math.cos(o) * L]]; } });
           zone({ life: low ? 6.5 : 5.2, update(dt, q) { if (!alive(b) || b.stun > 0) { q.off = true; return; } h += s * dt * (low ? 0.75 : 0.6); for (let i = 0; i < n2; i++) { const [o, L] = end(i), x = b.x + Math.sin(o) * L, z = b.z + Math.cos(o) * L; G.fx.burst(x, 0.9, z, 'poison', 1, 5); G.gfx.light(x, 1.2, z, '#40ffa0', 18, 6); every(q['b' + i] ||= {}, 0.25, dt, () => { for (const t of allies()) if (inLine(b.x, b.z, o, L, 0.9, t)) strike(t, b.dmg * 0.5, 'shadow', b); }); } }, end() { live.on = false; } }); for (let i = 0; i < 8 && live.on; i++) { yield 0.6; if (low && i % 2) warnDisc(P().x, P().z, 1.7, 0.9, b.dmg * 0.7, 'shadow', b, { c: '#40ffa0', shake: 0.1 }); } live.on = false; yield 0.8; }
@@ -50,7 +50,7 @@ export const BOSSES = {
       }
     } },
 
-  forge: { name: 'Morrgath, the Walking Forge', rig: 'forge', life: 42, dmg: 1.7, speed: 2.5, r: 1.9, scale: 0.95, top: 5.6, blood: 'fire', gib: '#38302c', res: { fire: 0.4 }, intro: 'The bellows draw in.',
+  forge: { name: 'Morrgath, the Walking Forge', rig: 'forge', life: 80, dmg: 1.7, speed: 2.5, r: 1.9, scale: 0.95, top: 5.6, blood: 'fire', gib: '#38302c', res: { fire: 0.4 }, intro: 'The bellows draw in.',
     *script(b) {
       let n = 0; for (;;) {
         const low = b.hp < b.max * 0.5; n++; if (n % 5 === 0) { yield* this.flood(b); continue; } const d = dist(b, P()), a = d > 9 ? R.pick(['bombs', 'line', 'leap']) : R.pick(['hammer', 'sweep', 'line', 'bombs']);
@@ -69,7 +69,7 @@ export const BOSSES = {
       b.open = 5; b.say('His core is open. Strike now!'); G.fx.smoke(b.x, 3, b.z, '#a0a0a0', 14, 1.4, 2, 3, 0.7); b.stunMax = b.stun = 4.5; yield 0.1;
     } },
 
-  widow: { name: 'Ysolde, the Winter Widow', rig: 'widow', life: 44, dmg: 1.55, speed: 3.2, r: 0.9, scale: 1.1, top: 4.9, blood: 'cold', gib: '#a8d0f0', res: { cold: 0.7 }, float: true, intro: 'She has been waiting for company.',
+  widow: { name: 'Ysolde, the Winter Widow', rig: 'widow', life: 80, dmg: 1.55, speed: 3.2, r: 0.9, scale: 1.1, top: 4.9, blood: 'cold', gib: '#a8d0f0', res: { cold: 0.7 }, float: true, intro: 'She has been waiting for company.',
     *script(b) {
       let n = 0; for (;;) {
         const low = b.hp < b.max * 0.5; n++; if (b.hp < b.max * (b.storms ? 0.3 : 0.7) && (b.storms || 0) < 2) { yield* this.blizzard(b); continue; } const a = R.pick(['lances', 'discs', 'mirrors', 'gaze', 'garden']);
@@ -87,7 +87,7 @@ export const BOSSES = {
     *blizzard(b) { b.storms = (b.storms || 0) + 1; const { x, z } = C(); b.say('A killing cold. Stay by the fires!'); yield* this.blink(b, true); b.x = x; b.z = z; b.away = false; b.immune = true; b.mode = 'still'; const n = b.storms > 1 ? 2 : 3, fires = [], a0 = R() * TAU; for (let i = 0; i < n; i++) { const a = a0 + (i / n) * TAU; fires.push({ x: x + Math.cos(a) * 11, z: z + Math.sin(a) * 11, on: true }); } const LIFE = 11; for (const f of fires) f.w = G.fx.warn({ kind: SAFE, x: f.x, z: f.z, r: 3.4, time: LIFE, c: '#ffa050' });
       const out = [LIFE * 0.4, LIFE * 0.7]; zone({ life: LIFE, update(dt, q) { b.anim('cast', 9); for (let i = 0; i < 9; i++) G.fx.p.emit({ p: [P().x + R.range(-18, 18), R.range(0.2, 5), P().z + R.range(-18, 18)], v: [-15, -1.5, 6], life: 0.8, s0: R.range(0.04, 0.09), c0: col('#e0f2ff', 1.6), stretch: 0.03, k: 0, add: 0.5 }); G.gfx.dark = 0.5; if (out.length && q.t > out[0] && fires.filter((f) => f.on).length > 1) { out.shift(); const f = R.pick(fires.filter((e) => e.on)); f.on = false; f.w.off = true; G.fx.smoke(f.x, 0.5, f.z, '#a0a0a0', 12, 1, 1.6, 2, 0.6); b.say('A fire goes out.', 1.4); } for (const f of fires) if (f.on) { G.fx.flames(f.x, 0.1, f.z, 0.7, 2, 'fire', 1.7, 4); G.gfx.light(f.x, 1.6, f.z, '#ff9040', 60, 11); } every(q, 0.5, dt, () => { if (!fires.some((f) => f.on && dist(f, P()) < 3.6)) { P().chill = 1.5; strike(P(), b.dmg * (0.3 + q.t * 0.035), 'cold', b, { tick: true }); } }); if (q.t > 2) every((q.s ||= {}), 1.5, dt, () => warnDisc(P().x, P().z, 1.7, 1, b.dmg * 0.6, 'cold', null, { c: '#60b0ff', shake: 0.1 })); }, end() { G.gfx.dark = 0; b.immune = false; } }); yield LIFE + 0.2; b.say('The storm has spent her.'); b.stunBar = 1e3; b.jolt(1); yield 0.1; } },
 
-  unlit: { name: 'The Unlit', rig: 'unlit', life: 62, dmg: 1.6, speed: 2.8, r: 1.3, scale: 1, top: 5.6, blood: 'holy', gib: '#2c2440', float: true, intro: 'It remembers being bright.',
+  unlit: { name: 'The Unlit', rig: 'unlit', life: 165, dmg: 1.6, speed: 2.8, r: 1.3, scale: 1, top: 5.6, blood: 'holy', gib: '#2c2440', float: true, intro: 'It remembers being bright.',
     *script(b) {
       let n = 0; for (;;) {
         const f = b.hp / b.max; if (f < 0.66 && !b.p2) { b.p2 = true; yield* this.eclipse(b); continue; } if (f < 0.33 && !b.p3) { b.p3 = true; yield* this.eclipse(b); b.say('It begins to fall inwards.'); b.aura = 0.8; continue; } const L = ['spiral', 'claw', 'stars', 'rays', ...(b.p2 ? ['cross', 'lunge'] : []), ...(b.p3 ? ['hole', 'hole'] : [])], a = L[n++ % L.length];
@@ -104,7 +104,7 @@ export const BOSSES = {
     *home(b) { const { x, z } = C(); b.mode = 'still'; for (let i = 0; i < 25 && Math.hypot(b.x - x, b.z - z) > 0.6; i++) { b.x = lerp(b.x, x, 0.22); b.z = lerp(b.z, z, 0.22); yield 0.03; } },
     *eclipse(b) { // The light goes out. It strikes from the dark; four embers bring the light back.
       b.say('The light goes out. Gather the four embers!'); yield* this.home(b); G.audio.void(2); G.gfx.ripple(b.x, 1, b.z, 0.07); b.anim('roar', 1.6); yield 0.9; b.away = true; b.immune = true; const { x, z } = C(), l = [], a0 = R() * TAU; for (let i = 0; i < 4; i++) { const a = a0 + (i / 4) * TAU; l.push({ x: x + Math.cos(a) * R.range(9, 14), z: z + Math.sin(a) * R.range(9, 14) }); } let done = false;
-      zone({ life: 90, update(dt, q) { if (P().dead) { q.off = true; return; } G.gfx.dark = 0.93; for (const e of l) if (!e.got) { G.fx.embers(e.x, 0.4, e.z, 0.3, 1, 'holy', 1.4); G.gfx.light(e.x, 0.9, e.z, '#ffc060', 22, 6); G.rigs.add('gold', { x: e.x, y: 1 + Math.sin(q.t * 3) * 0.2, z: e.z, rot: q.t, clock: 0, seed: 0, scale: 1.4 }); if (dist(e, P()) < 1.5) { e.got = true; G.fx.explode(e.x, e.z, 2.5, 'holy', { shake: 0.2 }); G.audio.chime(l.filter((k) => k.got).length); G.ui.float(P().x, 2.6, P().z, `${l.filter((k) => k.got).length} of 4`, '#ffd070', 22); } } if (l.every((e) => e.got)) { done = true; q.off = true; } }, end() { G.gfx.dark = 0; } });
+      b.embers = l; zone({ life: 1e9, update(dt, q) { if (P().dead) { q.off = true; return; } G.gfx.dark = 0.93; for (const e of l) if (!e.got) { G.fx.embers(e.x, 0.4, e.z, 0.3, 1, 'holy', 1.4); G.gfx.light(e.x, 0.9, e.z, '#ffc060', 22, 6); G.rigs.add('gold', { x: e.x, y: 1 + Math.sin(q.t * 3) * 0.2, z: e.z, rot: q.t, clock: 0, seed: 0, scale: 1.4 }); if (dist(e, P()) < 1.5) { e.got = true; G.fx.explode(e.x, e.z, 2.5, 'holy', { shake: 0.2 }); G.audio.chime(l.filter((k) => k.got).length); G.ui.float(P().x, 2.6, P().z, `${l.filter((k) => k.got).length} of 4`, '#ffd070', 22); } } if (l.every((e) => e.got)) { done = true; q.off = true; } }, end() { G.gfx.dark = 0; } });
       while (!done && !P().dead) { const p = P(), h = R() * TAU, s = { x: p.x + Math.sin(h) * 9, z: p.z + Math.cos(h) * 9 }, rot = h + Math.PI; warn({ kind: LINE, x: s.x, z: s.z, r: 2.4, len: 18, rot, c: '#ffb040' }, 0.85, () => { zone({ life: 0.5, hit: false, update(dt, q) { const u = (q.t / 0.5) * 18; b.x = s.x + Math.sin(rot) * u; b.z = s.z + Math.cos(rot) * u; b.rot = rot; b.away = false; b.act = { n: 'swing', t: q.t / 0.5 }; G.gfx.light(b.x, 2, b.z, '#ffb040', 40, 9); G.fx.flames(b.x, 1, b.z, 1, 2, 'shadow', 2); for (const t of allies()) if (!q.hit && dist(t, b) < 2.1) { q.hit = true; strike(t, b.dmg * 1.1, 'shadow', b, { push: 8, rot }); } }, end() { if (!done) b.away = true; } }); G.audio.whoosh(0.5, s.x, s.z); }); yield R.range(1.5, 2.1); }
       if (P().dead) return; b.x = x; b.z = z; b.away = false; b.immune = false; b.act = null; G.gfx.flash = 0.5; G.fx.explode(x, z, 8, 'holy', { shake: 0.8 }); b.say('The light finds it.'); b.stunBar = 1e3; b.jolt(1); yield 0.1;
     } },
@@ -114,6 +114,8 @@ const BLOOM = { name: 'heartbloom', rig: 'worm', life: 2.6, dmg: 0, speed: 0, r:
 const MIRROR = { name: 'mirror', rig: 'widow', life: 1.2, dmg: 1, speed: 0, r: 0.9, mass: 99, heavy: true, attacks: [], noCorpse: true, blood: 'cold', gib: '#a8d0f0', scale: 1.1, top: 4.9, init(f) { f.tint = [0.75, 0.85, 1]; f.quick = true; }, think(f, dt) { if (f.play) f.playOn(dt); f.y = 0; }, onDeath(f) { warnDisc(f.x, f.z, 3.6, 0.7, foeDmg(f.lvl) * 1.3, 'cold', null, { c: '#60b0ff' }); } };
 Foe.prototype.anim = function (n, len) { if (this.play?.n !== n || this.play.t >= len * 0.95 || n !== 'cast') this.play = { n, len, t: 0 }; };
 Foe.prototype.playOn = function (dt) { const p = this.play; if (!p) return; p.t += dt; this.act = { n: p.n, t: p.t / p.len }; if (p.t >= p.len) { this.play = null; this.act = null; } };
+
+const LIGHT = { stag: '#a8e0b0', choir: '#a0ffd0', forge: '#ff9050', widow: '#b0d8ff', unlit: '#ffd080' };
 
 export class Boss extends Foe {
   constructor(id, x, z, lvl, o = {}) { const d = BOSSES[id]; super(id, x, z, lvl, { def: d }); this.boss = true; this.id = id; this.scale = d.scale; this.max = this.hp = foeLife(lvl) * d.life * (o.tough || 1); this.dmg = foeDmg(lvl) * d.dmg; this.mode = 'face'; this.wake = 2.4; this.woke = true; this.rot = angTo(this, G.player); this.speed = d.speed; }
@@ -127,6 +129,6 @@ export class Boss extends Foe {
     this.run_ ||= { g: this.def.script(this), t: 0 }; this.run_.t -= dt; let n = 0; while (this.run_ && this.run_.t <= 0 && n++ < 5) { const s = this.run_.g.next(); if (s.done) { this.run_ = null; break; } if (this.run_) this.run_.t += s.value ?? 0; }
     if (this.away) return; const d = dist(this, G.player), dir = angTo(this, G.player); if (this.mode === 'chase' && !this.play) { this.rot = turnTo(this.rot, dir, 3 * dt); if (d > this.r + 2.2) this.drive(this.rot, 1, dt); } else if (this.mode === 'face' && !this.play) this.rot = turnTo(this.rot, dir, 3 * dt);
   }
-  draw() { if (!this.away) super.draw(); }
+  draw() { if (this.away) return; super.draw(); G.gfx.light(this.x + 1.5, 5.5 + this.y, this.z + 1.5, LIGHT[this.id], 60, 13); }
 }
 export { DISC, FROST, RUNE, damp };

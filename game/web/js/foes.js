@@ -71,6 +71,8 @@ export class Foe {
     this.clock += dt;
     if (this.stun > 0) { this.stun -= dt; this.act = { n: 'stun', t: 1 - this.stun / (this.stunMax || 1) }; this.run = 0; if (R() < dt * 6) G.fx.p.emit({ p: [this.x + Math.cos(this.clock * 6) * 0.4, this.top, this.z + Math.sin(this.clock * 6) * 0.4], life: 0.4, s0: 0.12, c0: col('#ffe080', 3), k: 6 }); if (this.stun <= 0) { this.act = null; this.onWake?.(); } return true; }
     const far = dist(this, p); if (!this.woke) { this.run = 0; this.act = null; if (far < 13 && !p.dead && G.world.sees(this, p)) { this.woke = true; } else return true; if (this.pack) for (const f of this.pack) if (!f.woke) after(R() * 0.5, () => (f.woke = true)); }
+    // Nobody stays stuck inside a wall.
+    if (!this.hop && !this.away && !this.dash && !G.world.free(this.x, this.z)) { if ((this.lost = (this.lost || 0) + dt) > 0.8) { Object.assign(this, G.world.near(this.x, this.z)); this.lost = 0; } } else this.lost = 0;
     this.moved = false; this.think(dt); this.def.tick?.(this, dt); for (const t of this.traits) t.tick?.(this, dt);
     if (!this.moved) this.run = damp(this.run, 0, 9, dt); if (!this.hop) G.world.collide(this); return true;
   }

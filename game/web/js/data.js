@@ -31,10 +31,10 @@ export const FAUNA = {
   wood: [['husk', 5], ['gnawer', 4], ['archer', 2], ['bloater', 2], ['brute', 1]], crypt: [['husk', 2], ['archer', 4], ['shield', 3], ['acolyte', 2], ['wraith', 2]], cinder: [['imp', 4], ['gnawer', 3], ['brute', 3], ['worm', 2], ['bloater', 1]], pale: [['sentinel', 3], ['archer', 3], ['wraith', 2], ['gnawer', 3], ['shield', 2]], void: [['ooze', 4], ['wraith', 3], ['acolyte', 2], ['worm', 2], ['sentinel', 1], ['brute', 1]],
 };
 
-export const xpFor = (l) => Math.round((12 + 4.2 * Math.pow(l, 1.05)) * (6 + 2.2 * l));
+export const xpFor = (l) => Math.round((11 + 6.5 * Math.pow(l, 1.08)) * (6 + 2.2 * l));
 export const foeXp = (l) => 6 + 2.2 * l;
-export const foeLife = (l) => 26 * (1 + 0.32 * (l - 1) + 0.036 * (l - 1) ** 2) * (l > 35 ? 1.06 ** (l - 35) : 1);
-export const foeDmg = (l) => 5.2 * (1 + 0.2 * (l - 1) + 0.0095 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
+export const foeLife = (l) => 30 * (1 + 0.32 * (l - 1) + 0.055 * (l - 1) ** 2) * (l > 35 ? 1.06 ** (l - 35) : 1);
+export const foeDmg = (l) => 6 * (1 + 0.2 * (l - 1) + 0.014 * (l - 1) ** 2) * (l > 35 ? 1.04 ** (l - 35) : 1);
 export const weaponDmg = (l) => 7 * (1 + 0.2 * (l - 1) + 0.012 * (l - 1) ** 2);
 
 // Items ----------------------------------------------------------------------
