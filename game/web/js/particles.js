@@ -34,8 +34,8 @@ export class Particles {
       blending: T.CustomBlending,
       blendSrc: T.OneFactor,
       blendDst: T.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: T.ZeroFactor,
-      blendDstAlpha: T.OneFactor,
+      blendSrcAlpha: T.OneFactor,
+      blendDstAlpha: T.OneMinusSrcAlphaFactor,
       side: T.DoubleSide,
       vertexShader: `
 attribute vec4 iA,iB,iC,iD,iE,iF;uniform float uTime;varying vec2 vUv;varying vec4 vCol;varying vec3 vK;varying float vFog;
@@ -124,7 +124,6 @@ void main(){
     this.mat.uniforms.fogColor.value.copy(f.color);
     this.mat.uniforms.fogDensity.value = f.density;
     if (!this.n) return;
-    this.buf.clearUpdateRanges();
     if (this.n >= MAX) this.buf.addUpdateRange(0, MAX * S);
     else {
       const end = this.first + this.n;

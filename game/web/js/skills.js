@@ -3,6 +3,7 @@ import { CRACK, FROST, HUE, LAVA, RUNE, SCORCH, VOID } from './fx.js';
 import { FLAME, GLOW, SMOKE } from './particles.js';
 import { after, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, wisp, zone } from './combat.js';
 import { Minion } from './foes.js';
+import { ARTS } from './arts.js';
 
 const has = (f) => G.player.sheet.f.has(f),
   area = () => G.player.sheet.area;
@@ -22,6 +23,7 @@ const reach = (p, rot, max) => {
 /** time: seconds from start to end, hit: where in that the blow lands.
  * `range` limits how far from the player the aim point can be. */
 export const SKILLS = {
+  ...ARTS,
   // Basics, free and always at hand ------------------------------------------
   cleave: {
     name: 'Hewing Blow',
@@ -1153,9 +1155,29 @@ export function meteor(x, z, r, m, scale, time, then) {
 }
 
 G.skills = {
+  /** Puts the curse of the Volva on an enemy. */
+  curse(f) {
+    f.hex = 8;
+    G.fx.flames(f.x, 0.3, f.z, 0.5, 6, 'seidr', 0.9, 2);
+  },
+  /** What a kill calls down for those who found the tears of Sol. */
+  tear(f) {
+    meteor(f.x, f.z, 2.5 * area(), 1.7, 0.5, 0.5);
+  },
   /** Slams wake up open Faultlines, and burn after a roar. */
   quake(x, z, r) {
     const p = G.player;
+    if (has('z:warden'))
+      after(0.3, () => {
+        const q = (r + 1.6) * Math.sqrt(area());
+        G.fx.ring(x, z, q, '#ffa050', 0.45, 4);
+        G.fx.smoke(x, 0.1, z, '#4c4034', 10, q * 0.7, 0.9, 1, 0.6);
+        for (let i = 0; i < 9; i++)
+          G.fx.spike('rock', x + Math.cos(i * 0.7) * q * 0.8, z + Math.sin(i * 0.7) * q * 0.8, { s: 0.7, life: 0.8, tilt: 0.7 });
+        G.audio.boom('phys', 0.4, x, z);
+        G.gfx.shake(0.2);
+        hitAll(foesIn(x, z, q), 0.9, 'phys', { kb: 4, stun: 1.5 });
+      });
     for (const q of [...G.zones])
       if (q.crack && q.t > 0.35) {
         const c = q.crack;

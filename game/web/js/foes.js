@@ -1,6 +1,7 @@
 import { G, R, TAU, angDiff, angTo, clamp, col, damp, dist, turnTo, lerp } from './util.js';
-import { CONE, DISC, FROST, LAVA, LINE, POISON } from './fx.js';
+import { CONE, CRACK, DISC, FROST, HUE, LAVA, LINE, POISON, RUNE } from './fx.js';
 import { after, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, strike, warn, warnDisc, zone } from './combat.js';
+import { GLOW } from './particles.js';
 import { foeDmg, foeLife } from './data.js';
 
 /** Takes turns: only a few enemies press the attack, and never all at the same
@@ -71,6 +72,63 @@ const burning = (x, z, r, life, dmg, src, kind = LAVA) => {
   });
 };
 export { burning };
+
+/** What enemies come out of in each land. */
+const GATE = { wood: 'poison', crypt: 'holy', cinder: 'fire', pale: 'cold', void: 'shadow' };
+/** Something steps out of nowhere: a sign on the ground, light drawn in, then a burst.
+ * o: r size, top height, time until it stands there, hue, sound */
+export function appear(x, z, o = {}) {
+  const { r = 0.6, top = 2, time = 0.5, hue = GATE[G.world.biome] || 'shadow' } = o,
+    [, edge] = HUE[hue],
+    w = r * 1.5 + 0.7,
+    sure = (fn) => () => !o.off?.() && fn();
+  G.fx.mark({ x, z, r: w, kind: RUNE, life: time + 0.9, c: edge, k: 1.1, fin: 0.08, fout: 0.6 });
+  G.fx.motes(x, top * 0.5, z, w * 1.5, 14, hue);
+  G.fx.light(x, 1.4, z, edge, 16 + r * 14, time + 0.35, 6 + r * 2);
+  G.audio.arrive(hue, clamp(r / 1.6, 0.2, 1), x, z);
+  for (let t = 0; t < time; t += 0.09)
+    after(
+      t,
+      sure(() => G.fx.flames(x, 0.05, z, w * 0.6, 3, hue, 0.8 + r * 0.5, 2 + top)),
+    );
+  if (hue === 'cold')
+    for (let i = 0; i < 5; i++)
+      G.fx.spike('ice', x + Math.cos(i * 1.26) * w * 0.75, z + Math.sin(i * 1.26) * w * 0.75, {
+        s: 0.35 + r * 0.35,
+        life: time + 0.5,
+        delay: i * 0.04,
+      });
+  if (hue === 'poison')
+    for (let i = 0; i < 4; i++)
+      G.fx.spike('root', x + Math.cos(i * 1.57) * w * 0.7, z + Math.sin(i * 1.57) * w * 0.7, {
+        s: 0.45 + r * 0.4,
+        life: time + 0.5,
+        tilt: 0.8,
+        delay: i * 0.05,
+      });
+  if (hue === 'fire' || hue === 'holy') G.fx.chunk(x, 0.2, z, hue === 'fire' ? '#4c2418' : '#6c6454', 4, 4, 0.6);
+  if (hue === 'shadow') G.fx.mark({ x, z, r: w * 1.1, kind: CRACK, life: time + 1.2, c: edge });
+  after(
+    time,
+    sure(() => {
+      G.fx.ring(x, z, w * 1.4, edge, 0.35, 1.6);
+      G.fx.burst(x, top * 0.45, z, hue, 10 + r * 8, 4 + r * 2);
+      G.fx.smoke(x, 0.15, z, '#2c2824', 4, w * 0.6, 0.9, 0.8, 0.6);
+      if (hue === 'cold') G.fx.shards(x, top * 0.4, z, 10, 4);
+    }),
+  );
+}
+/** The other half: something is gone from here at once. */
+export function vanish(x, z, o = {}) {
+  const { r = 0.6, top = 2, hue = GATE[G.world.biome] || 'shadow' } = o,
+    [, edge] = HUE[hue];
+  G.fx.ring(x, z, r * 2 + 0.6, edge, 0.3, 1.4);
+  G.fx.motes(x, top * 0.5, z, r + 0.8, 14, hue);
+  G.fx.embers(x, 0.4, z, r + 0.2, 16, hue, 2.5);
+  G.fx.smoke(x, 0.5, z, '#1c1a20', 5, r, 0.9, 1.4, 0.7);
+  G.fx.light(x, 1.4, z, edge, 18, 0.3, 6);
+  G.audio.leave(hue, x, z);
+}
 
 /** A blow that is gathered for a while. Stagger the enemy and it is gone. */
 const charged = (range, r, type, o = {}) => ({
@@ -365,7 +423,7 @@ export const FOES = {
   acolyte: {
     rig: 'acolyte',
     life: 0.95,
-    dmg: 0.9,
+    dmg: 0.72,
     speed: 3,
     r: 0.5,
     mass: 0.9,
@@ -499,20 +557,25 @@ export const FOES = {
         start(f) {
           const t = f.target;
           f.immune = true;
-          G.fx.embers(f.x, 0.6, f.z, 0.6, 20, 'shadow', 2);
+          G.fx.motes(f.x, 1, f.z, 1.2, 16, 'cold');
           after(0.35, () => {
+            if (f.gone) return;
             f.away = true;
+            vanish(f.x, f.z, { hue: 'cold' });
+          });
+          // A sign on the ground tells where it will be.
+          after(0.55, () => {
+            if (f.gone) return;
+            const b = t.rot ?? 0;
+            f.next = G.world.near(t.x - Math.sin(b) * 1.7, t.z - Math.cos(b) * 1.7, 4);
+            appear(f.next.x, f.next.z, { hue: 'cold', time: 0.4, r: 0.45, off: () => f.gone });
           });
           after(0.95, () => {
             if (f.gone) return;
-            const b = t.rot ?? 0,
-              p = G.world.near(t.x - Math.sin(b) * 1.7, t.z - Math.cos(b) * 1.7, 4);
-            f.x = p.x;
-            f.z = p.z;
+            f.x = f.next.x;
+            f.z = f.next.z;
             f.away = f.immune = false;
             f.rot = angTo(f, t);
-            G.fx.embers(f.x, 0.6, f.z, 0.6, 24, 'shadow', 2);
-            G.audio.cast('shadow', 1.7, f.x, f.z);
             f.begin(f.def.attacks[0]);
           });
         },
@@ -749,7 +812,9 @@ export const FOES = {
     onDeath(f) {
       if (f.gen >= 2) return;
       for (const s of [-1, 1]) {
-        const e = spawn('ooze', f.x + s * 0.7, f.z, f.lvl, { gen: (f.gen || 0) + 1, scale: f.scale * 0.68, frac: 0.42 });
+        const e = spawn('ooze', f.x + s * 0.7, f.z, f.lvl, { quiet: true, gen: (f.gen || 0) + 1, scale: f.scale * 0.68, frac: 0.42 });
+        G.fx.burst(e.x, 0.5, e.z, 'shadow', 10, 4);
+        G.fx.ring(e.x, e.z, 1.1, '#8030e0', 0.3, 1.2);
         e.woke = true;
         e.kx = s * 7;
       }
@@ -956,7 +1021,7 @@ export class Foe {
     a.start(this);
   }
   drive(dir, k, dt) {
-    const v = this.speed * k * (this.chill > 0 ? 0.6 : 1);
+    const v = this.speed * k * (this.chill > 0 ? 0.6 : 1) * (this.hex > 0 ? 0.75 : 1);
     this.x += Math.sin(dir) * v * dt;
     this.z += Math.cos(dir) * v * dt;
     this.run = damp(this.run, Math.min(1, k), 9, dt);
@@ -988,12 +1053,39 @@ export class Foe {
       this.y = Math.max(0, (this.y || 0) - dt * 4);
       return this.fade < 1;
     }
+    if (this.coming) {
+      const c = this.coming,
+        u = clamp((c.t += dt) / c.len);
+      this.clock += dt;
+      this.fade = clamp(1.15 - u * 1.15);
+      this.y = this.def.float || c.air ? 0 : -this.top * 0.55 * (1 - u) ** 2;
+      this.act = null;
+      this.run = 0;
+      if (u >= 1) {
+        this.coming = null;
+        this.fade = this.y = 0;
+      }
+      return true;
+    }
     const p = G.player,
       d = this;
-    for (const k of ['burn', 'rot_', 'chill', 'shock', 'open', 'guard', 'thaw']) if (d[k] > 0) d[k] -= dt;
+    for (const k of ['burn', 'rot_', 'chill', 'shock', 'open', 'guard', 'thaw', 'hex']) if (d[k] > 0) d[k] -= dt;
     if (this.stunBar > 0) {
       this.stunBar = Math.max(0, this.stunBar - dt * (this.boss ? 0.6 : 5));
       this.stunK = this.stunBar / (this.boss ? 24 : 30);
+    }
+    if (this.hex > 0 && !this.gone && R() < dt * 12) {
+      const a = this.clock * 4;
+      for (const q of [a, a + Math.PI])
+        G.fx.p.emit({
+          p: [this.x + Math.cos(q) * 0.5 * this.scale, this.top * 0.95, this.z + Math.sin(q) * 0.5 * this.scale],
+          v: [0, 0.5, 0],
+          life: 0.5,
+          s0: 0.16,
+          s1: 0.03,
+          c0: col('#60ffdc', 1.8),
+          k: GLOW,
+        });
     }
     this.dotT = (this.dotT || 0) + dt;
     if (this.dotT > 0.45) {
@@ -1054,13 +1146,16 @@ export class Foe {
       this.act = null;
       if (far < (this.def.wakes || 13) && !p.dead && G.world.sees(this, p)) {
         this.woke = true;
+        if (R() < 0.6) G.audio.voice(this.def.name, 'wake', this.x, this.z, this.scale / (this.def.scale || 1));
       } else return true;
       if (this.pack) for (const f of this.pack) if (!f.woke) after(R() * 0.5, () => (f.woke = true));
     }
     // Nobody stays stuck inside a wall.
     if (!this.hop && !this.away && !this.dash && !G.world.free(this.x, this.z)) {
       if ((this.lost = (this.lost || 0) + dt) > 0.8) {
-        Object.assign(this, G.world.near(this.x, this.z));
+        const q = G.world.near(this.x, this.z);
+        if (dist(q, this) > 2.5) this.jump(q);
+        else Object.assign(this, q);
         this.lost = 0;
       }
     } else this.lost = 0;
@@ -1272,6 +1367,27 @@ export class Foe {
       else this.wait = 0.4;
     }
   }
+  /** Comes into the world here, seen by all. o: see appear() */
+  arrive(o = {}) {
+    if (this.def.rig === 'worm') {
+      G.fx.smoke(this.x, 0.1, this.z, '#5c4a3c', 8, 0.9, 1, 1.4, 0.9);
+      G.fx.chunk(this.x, 0.2, this.z, '#58483c', 6, 5);
+      if (this.away) return this;
+    }
+    const time = o.time ?? 0.55;
+    this.coming = { t: 0, len: time, air: o.air };
+    this.fade = 1;
+    appear(this.x, this.z, { r: this.r, top: this.top, off: () => this.gone, ...o, time });
+    return this;
+  }
+  /** Gone from here and back at another place. */
+  jump(q, o) {
+    if (!this.away) vanish(this.x, this.z, { r: this.r, top: this.top, ...o });
+    this.x = q.x;
+    this.z = q.z;
+    this.dash = this.at = this.act = this.hop = null;
+    this.arrive(o);
+  }
   draw() {
     const g = this.at ? this.gather || 0 : 0;
     if (g) {
@@ -1285,9 +1401,11 @@ export class Foe {
     G.rigs.add(this.def.rig, this);
   }
 }
-export function spawn(name, x, z, lvl, o) {
+/** quiet: it has been here all along, so nothing shows it coming. */
+export function spawn(name, x, z, lvl, o = {}) {
   const f = new Foe(name, x, z, lvl, o);
   G.foes.push(f);
+  if (!o.quiet) f.arrive();
   return f;
 }
 
@@ -1319,7 +1437,13 @@ export class Minion {
     if (this.gone) return;
     this.gone = true;
     G.minions.splice(G.minions.indexOf(this), 1);
-    G.fx.chunk(this.x, 0.8, this.z, '#c0b8d8', quiet ? 4 : 9, 5, 0.6);
+    if (G.player.sheet.f.has('z:grave')) {
+      const { x, z } = this,
+        r = 2.8 * G.player.sheet.area;
+      G.fx.explode(x, z, r, 'shadow', { shake: 0.15 });
+      after(0.03, () => foesIn(x, z, r).forEach((e) => hurt(e, roll(1.5, 'shadow', { minion: true }), 'shadow', { minion: true, kb: 5 })));
+    }
+    G.fx.chunk(this.x, 0.8, this.z, this.dust || '#c0b8d8', quiet ? 4 : 9, 5, 0.6);
     G.fx.embers(this.x, 0.6, this.z, 0.5, 12, 'shadow');
   }
   update(dt) {
@@ -1349,7 +1473,7 @@ export class Minion {
     this.wait -= dt;
     if (this.at != null) {
       this.at += dt / 0.7;
-      this.act = { n: this.bow ? 'bow' : 'swing', t: this.at };
+      this.act = { n: this.bow ? 'bow' : this.wolf ? 'bite' : 'swing', t: this.at };
       if (t) this.rot = turnTo(this.rot, angTo(this, t), 8 * dt);
       if (this.at >= 0.5 && !this.did) {
         this.did = true;
@@ -1368,6 +1492,7 @@ export class Minion {
             minion: true,
             dmg: () => roll(0.42, 'shadow', { minion: true }),
           });
+        else if (this.wolf) this.bite(t);
         else {
           G.fx.arc(this.x, this.z, this.rot, 1.9, 1, '#b080ff', { k: 0.6 });
           if (t && dist(this, t) < 2.2 + t.r) hurt(t, roll(0.5, 'shadow', { minion: true }), 'shadow', { dir: this.rot, kb: 1.5, minion: true });
@@ -1402,8 +1527,8 @@ export class Minion {
           }
         }
       go = Math.atan2(sx, sz);
-      this.x += Math.sin(go) * 6.4 * dt;
-      this.z += Math.cos(go) * 6.4 * dt;
+      this.x += Math.sin(go) * (this.pace || 6.4) * dt;
+      this.z += Math.cos(go) * (this.pace || 6.4) * dt;
       this.rot = turnTo(this.rot, go, 9 * dt);
       this.walk += dt * 14;
     }
@@ -1412,6 +1537,37 @@ export class Minion {
   }
   draw() {
     G.rigs.add('skeleton', this);
+  }
+}
+/** Geri, Freki, and sometimes their father. */
+export class Wolf extends Minion {
+  constructor(x, z, great) {
+    super(x, z);
+    Object.assign(this, {
+      raised: false,
+      wolf: true,
+      great,
+      left: 15,
+      pace: great ? 8.5 : 9.5,
+      scale: great ? 1.9 : 1.25,
+      dust: '#9098a8',
+      wait: 0.2,
+    });
+    if (great) this.max = this.hp *= 1.8;
+  }
+  bite(t) {
+    if (!t || dist(this, t) > 2.4 + t.r) return;
+    const m = this.great ? 1.35 : 0.72;
+    G.fx.arc(this.x, this.z, this.rot, 1.5 * this.scale, 0.7, '#ffe0a0', { k: 0.7 });
+    hurt(t, roll(m, 'phys', { minion: true }), 'phys', { dir: this.rot, kb: this.great ? 5 : 1, stun: this.great ? 2 : 1, minion: true });
+    if (G.player.sheet.f.has('m:wolves')) G.player.heal(G.player.sheet.life * 0.008, true);
+  }
+  update(dt) {
+    super.update(dt);
+    if (!this.gone && (this.left -= dt) <= 0) this.fall(true);
+  }
+  draw() {
+    G.rigs.add('wolf', this);
   }
 }
 export { FROST, DISC };

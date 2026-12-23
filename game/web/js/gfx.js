@@ -18,47 +18,42 @@ export const U = {
   uGlow: { value: 1 },
 };
 
-const FinalShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    tDepth: { value: null },
-    uPx: { value: new T.Vector2(1, 1) },
-    uPixel: { value: 1 },
-    uClip: { value: new T.Vector2(4, 120) },
-    uTime: U.uTime,
-    uRes: { value: new T.Vector2(1, 1) },
-    uHurt: { value: 0 },
-    uLow: { value: 0 },
-    uFade: { value: 1 },
-    uSlow: { value: 0 },
-    uTint: { value: new T.Color(1, 1, 1) },
-    uLift: { value: new T.Color(0, 0, 0) },
-    uExposure: { value: 1 },
-    uFlash: { value: new T.Vector4(1, 1, 1, 0) },
-    uRipple: { value: [0, 1, 2, 3].map(() => new T.Vector4(0, 0, 9, 0)) },
-  },
-  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: `
-varying vec2 vUv;uniform sampler2D tDiffuse;uniform vec2 uRes;uniform float uTime,uHurt,uLow,uFade,uSlow,uExposure;uniform vec3 uTint,uLift;uniform vec4 uFlash;uniform vec4 uRipple[4];
-uniform sampler2D tDepth;uniform vec2 uPx,uClip;uniform float uPixel;
-float far(vec2 p){float z=texture2D(tDepth,p).x*2.-1.;return 2.*uClip.x*uClip.y/(uClip.y+uClip.x-z*(uClip.y-uClip.x));}
+/** The world and the figures are drawn apart, each with its own size of pixel.
+ * Both start at the upper left corner and may reach a little past the lower right one. */
+const LAYERS = `
+uniform sampler2D tWorld,tFig;uniform vec2 uScreen,uWorldN,uFigN,uWorldR,uFigR;
+vec2 wuv(vec2 p){vec2 t=clamp(floor(p*uWorldR/uWorldN),vec2(0.),uWorldR-1.);return (vec2(t.x,uWorldR.y-1.-t.y)+.5)/uWorldR;}
+vec2 fuv(vec2 p){vec2 t=clamp(floor(p*uFigR/uFigN),vec2(0.),uFigR-1.);return (vec2(t.x,uFigR.y-1.-t.y)+.5)/uFigR;}`;
+const FULL = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
+
+const FINAL = `
+varying vec2 vUv;${LAYERS}
+uniform sampler2D tWorldD,tFigD,tBloom;uniform vec2 uClip;uniform float uTime,uHurt,uLow,uFade,uSlow,uExposure,uBloom;uniform vec3 uTint,uLift;uniform vec4 uFlash;uniform vec4 uRipple[4];
+float lin(float d){float z=d*2.-1.;return 2.*uClip.x*uClip.y/(uClip.y+uClip.x-z*(uClip.y-uClip.x));}
 float bayer(vec2 p){p=mod(p,4.);vec2 a=floor(p*.5),b=mod(p,2.);return (4.*mod(2.*b.x+3.*b.y,4.)+mod(2.*a.x+3.*a.y,4.)+.5)/16.;}
+float edge(sampler2D t,vec2 u,vec2 r){vec2 e=1./r;float d=lin(texture2D(t,u).x);
+  float n=max(max(lin(texture2D(t,u+vec2(e.x,0.)).x),lin(texture2D(t,u-vec2(e.x,0.)).x)),max(lin(texture2D(t,u+vec2(0.,e.y)).x),lin(texture2D(t,u-vec2(0.,e.y)).x)));
+  return smoothstep(.55,1.1,n-d)*smoothstep(70.,38.,d);}
 vec3 aces(vec3 v){const mat3 a=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777);const mat3 b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
 v=a*v;v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081);return clamp(b*v,0.,1.);}
+vec4 fig(vec2 p){return texture2D(tFig,fuv(p));}
+vec3 seen(vec2 p){vec4 f=fig(p);return f.rgb+texture2D(tWorld,wuv(p)).rgb*(1.-min(f.a,1.));}
 void main(){
-  vec2 uv=vUv,asp=vec2(uRes.x/uRes.y,1.);
-  for(int i=0;i<4;i++){vec4 r=uRipple[i];vec2 d=(uv-r.xy)*asp;float l=length(d);float w=smoothstep(.09,0.,abs(l-r.z));uv-=normalize(d+1e-5)/asp*w*r.w;}
-  vec2 c=uv-.5;float e=dot(c,c);
-  float ab=(uHurt*.012+uSlow*.006)*e*4.;
-  vec3 col=ab>.0001?vec3(texture2D(tDiffuse,uv+c*ab).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-c*ab).b):texture2D(tDiffuse,uv).rgb;
+  // Counted from the upper left, in the screen's own pixels.
+  vec2 p=vec2(gl_FragCoord.x,uScreen.y-gl_FragCoord.y),asp=vec2(uScreen.x/uScreen.y,1.);
+  vec2 cell=(floor(p*uFigR/uFigN)+.5)*uFigN/uFigR,q=vec2(cell.x/uScreen.x,1.-cell.y/uScreen.y),off=vec2(0.);
+  for(int i=0;i<4;i++){vec4 r=uRipple[i];if(r.w<=0.)continue;vec2 d=(q-r.xy)*asp;float w=smoothstep(.09,0.,abs(length(d)-r.z));off-=normalize(d+1e-5)/asp*w*r.w;}
+  p+=vec2(off.x,-off.y)*uScreen;
+  vec2 c=q-.5;float e=dot(c,c);
+  vec2 ab=vec2(c.x,-c.y)*(uHurt*.012+uSlow*.006)*e*4.*uScreen;
+  vec4 f=fig(p);float own=min(f.a,1.);
+  vec3 col=dot(ab,ab)>.01?vec3(seen(p+ab).r,seen(p).g,seen(p-ab).b):f.rgb+texture2D(tWorld,wuv(p)).rgb*(1.-own);
+  col+=texture2D(tBloom,q+off).rgb*uBloom;
   col=max(col,0.)*uExposure*uTint+uLift;
   float lum=dot(col,vec3(.21,.71,.08));
-  if(uPixel>.5){
-    // A dark line around everything that stands out from what is behind it.
-    float d=far(uv),n=max(max(far(uv+vec2(uPx.x,0.)),far(uv-vec2(uPx.x,0.))),max(far(uv+vec2(0.,uPx.y)),far(uv-vec2(0.,uPx.y))));
-    float line=smoothstep(.55,1.1,n-d)*smoothstep(70.,38.,d)*smoothstep(1.4,.5,lum);
-    col*=1.-.62*line;
-  }
+  // A dark line around everything that stands out from what is behind it.
+  float line=own>.5?edge(tFigD,fuv(p),uFigR):edge(tWorldD,wuv(p),uWorldR)*(1.-own);
+  col*=1.-.62*line*smoothstep(1.4,.5,lum);
   col=mix(col,vec3(lum)*vec3(.8,.95,1.25),uSlow*.6);
   col=mix(col,vec3(lum)*vec3(1.1,.75,.7),uLow*.45);
   col=aces(col);
@@ -66,11 +61,10 @@ void main(){
   col=mix(col,vec3(.55,.02,.02),clamp((uHurt*.7+uLow*(.25+.1*sin(uTime*5.)))*smoothstep(.12,.6,e),0.,.8));
   col=mix(col,uFlash.rgb,uFlash.a);
   col=pow(col*uFade,vec3(1./2.2));
-  if(uPixel>.5)col=floor(col*34.+bayer(gl_FragCoord.xy)*.6+.2)/34.;
-  else col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2))+uTime)*43758.5)-.5)/120.;
+  vec2 g=own>.35?floor(p*uFigR/uFigN):floor(p*uWorldR/uWorldN);
+  col=floor(col*34.+bayer(g)*.6+.2)/34.;
   gl_FragColor=vec4(col,1.);
-}`,
-};
+}`;
 
 /** The one material for characters and scenery: flat shaded, with vertex
  * colours, a glow channel, a rim light and (for figures) per-copy effects. */
@@ -116,16 +110,18 @@ if(vFx.w>0.)totalEmissiveRadiance+=vec3(3.,.5,.1)*rim*vFx.w;`
   return m;
 }
 
-export const QUALITY = {
-  low: { px: 0.75, sh: 1024, msaa: 0, bloom: true, lights: 4 },
-  medium: { px: 1, sh: 2048, msaa: 2, bloom: true, lights: 6 },
-  high: { px: 1.5, sh: 2048, msaa: 4, bloom: true, lights: 8 },
+/** `low` is for tests on machines without a graphics card. */
+const QUALITY = {
+  low: { sh: 1024, msaa: 0, lights: 4 },
+  high: { sh: 2048, msaa: 4, lights: 8 },
 };
+/** Rows of pixels the picture is drawn with: large ones for the land, small ones for all that moves. */
+const ROWS = { world: 300, figures: 430 };
+const FIGURES = 1;
 
 export class Gfx {
-  constructor(canvas, quality = 'high', pixels = 'fine') {
+  constructor(canvas, quality = 'high') {
     this.canvas = canvas;
-    this.pixels = pixels;
     this.glow = 1;
     this.q = QUALITY[quality] || QUALITY.high;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -133,9 +129,18 @@ export class Gfx {
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.toneMapping = T.NoToneMapping;
     this.renderer.info.autoReset = false;
+    // Everything throws a shadow, whichever of the two pictures is being drawn.
+    const sm = this.renderer.shadowMap,
+      cast = sm.render.bind(sm);
+    sm.render = (l, scene, camera) => {
+      const m = camera.layers.mask;
+      camera.layers.enableAll();
+      cast(l, scene, camera);
+      camera.layers.mask = m;
+    };
     this.scene = new T.Scene();
     this.scene.fog = new T.FogExp2(0x0a0d12, 0.02);
-    this.scene.background = new T.Color(0x05070a);
+    this.sky = new T.Color(0x05070a);
     this.camera = new T.PerspectiveCamera(32, 1, 4, 120);
     this.hemi = new T.HemisphereLight(0x8899bb, 0x221a14, 0.6);
     this.sun = new T.DirectionalLight(0xaabbff, 1.6);
@@ -153,23 +158,68 @@ export class Gfx {
       this.scene.add(l);
       return l;
     });
+    for (const l of [this.hemi, this.sun, this.lantern, ...this.pool]) l.layers.enableAll();
     this.wants = [];
-    const rt = new T.WebGLRenderTarget(4, 4, {
-      type: T.HalfFloatType,
-      samples: this.q.msaa,
-      minFilter: T.NearestFilter,
-      magFilter: T.NearestFilter,
-      depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType),
-    });
-    this.composer = new T.EffectComposer(this.renderer, rt);
-    this.composer.addPass(new T.RenderPass(this.scene, this.camera));
+    const target = (depth) =>
+      new T.WebGLRenderTarget(4, 4, {
+        type: T.HalfFloatType,
+        samples: depth ? this.q.msaa : 0,
+        minFilter: T.NearestFilter,
+        magFilter: T.NearestFilter,
+        ...(depth ? { depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType) } : { depthBuffer: false }),
+      });
+    this.world = target(true);
+    this.figures = target(true);
+    this.both = target(false);
+    const V2 = () => ({ value: new T.Vector2(1, 1) });
+    this.fu = {
+      tWorld: { value: this.world.texture },
+      tWorldD: { value: this.world.depthTexture },
+      tFig: { value: this.figures.texture },
+      tFigD: { value: this.figures.depthTexture },
+      tBloom: { value: null },
+      uBloom: { value: 1 },
+      uScreen: V2(),
+      uWorldN: V2(),
+      uFigN: V2(),
+      uWorldR: V2(),
+      uFigR: V2(),
+      uClip: { value: new T.Vector2(4, 120) },
+      uTime: U.uTime,
+      uHurt: { value: 0 },
+      uLow: { value: 0 },
+      uFade: { value: 1 },
+      uSlow: { value: 0 },
+      uTint: { value: new T.Color(1, 1, 1) },
+      uLift: { value: new T.Color(0, 0, 0) },
+      uExposure: { value: 1 },
+      uFlash: { value: new T.Vector4(1, 1, 1, 0) },
+      uRipple: { value: [0, 1, 2, 3].map(() => new T.Vector4(0, 0, 9, 0)) },
+    };
+    const pass = (fragmentShader, o = {}) => {
+      const s = new T.Scene(),
+        m = new T.Mesh(
+          new T.PlaneGeometry(2, 2),
+          new T.ShaderMaterial({ uniforms: this.fu, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, ...o }),
+        );
+      m.frustumCulled = false;
+      s.add(m);
+      return s;
+    };
+    this.flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.finalPass = pass(FINAL);
+    // What stands in the world hides the figures behind it. A touch further away, as its pixels are larger.
+    this.depthPass = pass(
+      `varying vec2 vUv;${LAYERS}uniform sampler2D tWorldD;uniform vec2 uClip;void main(){
+      vec2 p=vec2(gl_FragCoord.x,uFigR.y-gl_FragCoord.y)*uFigN/uFigR;float z=texture2D(tWorldD,wuv(p)).x*2.-1.;
+      float d=2.*uClip.x*uClip.y/(uClip.y+uClip.x-z*(uClip.y-uClip.x))+.14;
+      gl_FragDepth=clamp(((uClip.y+uClip.x)/(uClip.y-uClip.x)-2.*uClip.x*uClip.y/((uClip.y-uClip.x)*d))*.5+.5,0.,1.);gl_FragColor=vec4(0.);}`,
+      { depthTest: true, depthWrite: true, depthFunc: T.AlwaysDepth, colorWrite: false },
+    );
+    this.bothPass = pass(
+      `varying vec2 vUv;${LAYERS}void main(){vec2 p=vec2(gl_FragCoord.x,uFigR.y-gl_FragCoord.y)*uFigN/uFigR;vec4 f=texture2D(tFig,fuv(p));gl_FragColor=vec4(f.rgb+texture2D(tWorld,wuv(p)).rgb*(1.-min(f.a,1.)),1.);}`,
+    );
     this.bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.2, 0.4, 1);
-    this.composer.addPass(this.bloom);
-    this.final = new T.ShaderPass(FinalShader);
-    this.fu = this.final.uniforms;
-    // ShaderPass copies uniforms, so point the shared clock back at ours.
-    this.final.material.uniforms.uTime = U.uTime;
-    this.composer.addPass(this.final);
     this.focus = new T.Vector3();
     this.look = new T.Vector3();
     this.trauma = 0;
@@ -188,34 +238,39 @@ export class Gfx {
     addEventListener('resize', () => this.resize());
     this.resize();
   }
-  /** Draws the world small and shows it large: one drawn pixel covers a few of the screen's. */
+  /** Draws small and shows it large: one drawn pixel covers a few whole ones of the screen. */
   resize() {
-    const w = innerWidth,
-      h = innerHeight,
-      dpr = devicePixelRatio || 1,
-      rows = { off: 0, fine: 430, coarse: 300 }[this.pixels],
-      n = rows ? Math.max(1, Math.round((h * dpr) / rows)) : 1,
-      px = rows ? dpr / n : Math.min(dpr, 2) * Math.min(1, this.q.px);
-    // Whole pixels only, so every one of them comes out equally large.
-    const W = rows ? Math.ceil((w * dpr) / n) : Math.floor(w * px),
-      H = rows ? Math.ceil((h * dpr) / n) : Math.floor(h * px);
+    const dpr = devicePixelRatio || 1,
+      w = Math.max(1, Math.round(innerWidth * dpr)),
+      h = Math.max(1, Math.round(innerHeight * dpr)),
+      f = this.fu;
+    this.full = [w, h];
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(W, H, false);
-    this.composer.setPixelRatio(1);
-    this.composer.setSize(W, H);
-    this.canvas.classList.toggle('px', !!rows);
-    this.canvas.style.width = rows ? `${(W * n) / dpr}px` : '';
-    this.canvas.style.height = rows ? `${(H * n) / dpr}px` : '';
-    this.fu.uRes.value.set(w, h);
-    this.fu.uPx.value.set(1 / W, 1 / H);
-    this.fu.uPixel.value = rows ? 1 : 0;
-    this.camera.aspect = W / H;
+    this.renderer.setSize(w, h, false);
+    f.uScreen.value.set(w, h);
+    const fit = (t, rows, N, R) => {
+      const n = Math.max(1, Math.round(h / rows)),
+        W = Math.ceil(w / n),
+        H = Math.ceil(h / n);
+      t.setSize(W, H);
+      N.value.set(W * n, H * n);
+      R.value.set(W, H);
+      return n;
+    };
+    const small = fit(this.figures, ROWS.figures, f.uFigN, f.uFigR),
+      n = Math.max(1, Math.round(h / ROWS.world));
+    // On small windows both could come out alike; the land always keeps the larger pixels.
+    fit(this.world, h / Math.max(n, small + 1), f.uWorldN, f.uWorldR);
+    const { x, y } = f.uFigR.value;
+    this.both.setSize(x, y);
+    this.bloom.setSize(x, y);
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
   setMood(m) {
     this.scene.fog.color.set(m.fog);
     this.scene.fog.density = m.density;
-    this.scene.background.set(m.fog).multiplyScalar(m.sky ?? 0.6);
+    this.sky.set(m.fog).multiplyScalar(m.sky ?? 0.6);
     this.sun.color.set(m.sun);
     this.sun.intensity = m.sunI;
     this.hemi.color.set(m.hemi);
@@ -314,10 +369,59 @@ export class Gfx {
     }
   }
   render() {
-    this.renderer.info.reset();
-    this.bloom.enabled = this.q.bloom && this.glow > 0.05;
-    this.bloom.strength = 0.2 * this.glow;
-    this.fu.tDepth.value = this.composer.readBuffer.depthTexture;
-    this.composer.render();
+    const r = this.renderer,
+      f = this.fu,
+      cam = this.camera,
+      [w, h] = this.full,
+      shadows = r.shadowMap;
+    // Everything but the land itself belongs to the finer picture.
+    for (const o of this.scene.children) if (!o.isGroup && !o.isLight) o.layers.set(FIGURES);
+    r.info.reset();
+    r.autoClear = false;
+    shadows.autoUpdate = true;
+    cam.layers.set(0);
+    cam.setViewOffset(w, h, 0, 0, f.uWorldN.value.x, f.uWorldN.value.y);
+    r.setRenderTarget(this.world);
+    r.setClearColor(this.sky, 1);
+    r.clear();
+    r.render(this.scene, cam);
+    shadows.autoUpdate = false;
+    r.setRenderTarget(this.figures);
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(this.depthPass, this.flat);
+    cam.layers.set(FIGURES);
+    cam.setViewOffset(w, h, 0, 0, f.uFigN.value.x, f.uFigN.value.y);
+    r.render(this.scene, cam);
+    cam.clearViewOffset();
+    if (this.glow > 0.05) {
+      r.setRenderTarget(this.both);
+      r.render(this.bothPass, this.flat);
+      this.bloom.strength = 0.2 * this.glow;
+      this.bloom.render(r, null, this.both, 0, false);
+      f.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
+      f.uBloom.value = 1;
+    } else f.uBloom.value = 0;
+    r.setRenderTarget(null);
+    r.render(this.finalPass, this.flat);
+  }
+  /** Draws another small scene and gives back its pixels, for figures inside windows. */
+  still(scene, camera, w, h) {
+    const r = this.renderer;
+    if (!this.pic || this.pic.width !== w || this.pic.height !== h) {
+      this.pic?.dispose();
+      this.pic = new T.WebGLRenderTarget(w, h, { colorSpace: T.NoColorSpace });
+      this.picPx = new Uint8Array(w * h * 4);
+    }
+    const auto = r.shadowMap.enabled;
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(this.pic);
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(scene, camera);
+    r.readRenderTargetPixels(this.pic, 0, 0, w, h, this.picPx);
+    r.setRenderTarget(null);
+    r.shadowMap.enabled = auto;
+    return this.picPx;
   }
 }

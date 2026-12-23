@@ -14,6 +14,8 @@ export const HUE = {
   poison: ['#d0ff70', '#3c9010'],
   blood: ['#a01810', '#400404'],
   holy: ['#ffe8a0', '#ffb030'],
+  red: ['#ff7060', '#c00c1c'],
+  seidr: ['#b8fff0', '#10a890'],
 };
 export const DISC = 0,
   CONE = 1,
@@ -41,8 +43,8 @@ const ground = (kindCode) =>
     blending: T.CustomBlending,
     blendSrc: T.OneFactor,
     blendDst: T.OneMinusSrcAlphaFactor,
-    blendSrcAlpha: T.ZeroFactor,
-    blendDstAlpha: T.OneFactor,
+    blendSrcAlpha: T.OneFactor,
+    blendDstAlpha: T.OneMinusSrcAlphaFactor,
     vertexShader: `attribute vec4 iA,iB,iC;varying vec2 vUv;varying vec4 vA,vC;varying vec2 vS;uniform float uTime;
 void main(){vUv=position.xy;vA=vec4(iB.xy,iB.z,iB.w);vC=iC;float c=cos(iA.w),s=sin(iA.w);vec2 half_=iB.w==2.?vec2(iA.z*.5,iB.x*.5):vec2(iA.z);vS=half_;
 vec2 q=vec2(position.x*half_.x,-position.y*half_.y);if(iB.w==2.)q.y+=half_.y;vec2 w=vec2(q.x*c+q.y*s,-q.x*s+q.y*c);
@@ -212,7 +214,11 @@ export class Fx {
         transparent: true,
         depthWrite: false,
         side: T.DoubleSide,
-        blending: T.AdditiveBlending,
+        blending: T.CustomBlending,
+        blendSrc: T.OneFactor,
+        blendDst: T.OneFactor,
+        blendSrcAlpha: T.ZeroFactor,
+        blendDstAlpha: T.OneFactor,
         vertexShader: 'attribute vec4 color;varying vec4 vC;void main(){vC=color;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
         fragmentShader:
           'varying vec4 vC;void main(){float d=1.-abs(vC.a);gl_FragColor=vec4(min(vC.rgb,vec3(1.2))*(pow(d,1.5)*.45+pow(d,8.)*.6),1.);}',
@@ -486,10 +492,10 @@ export class Fx {
       this.shards(x, 0.6, z, 14 * n, 5 + r * 1.6);
       this.mark({ x, z, r, kind: FROST, life: 4, c: '#70b8f0' });
       this.smoke(x, 0.3, z, '#a8c8e0', 6 * n, r * 0.7, 1.3, 0.6, 0.35);
-    } else if (hue === 'shadow') {
-      this.flames(x, 0.3, z, r * 0.7, 9 * n, 'shadow', 1.7, 2.4);
-      this.embers(x, 0.4, z, r, 10 * n, 'shadow', 3);
-      this.mark({ x, z, r, kind: CRACK, life: 3, c: '#8030e0' });
+    } else if (hue === 'shadow' || hue === 'seidr' || hue === 'red') {
+      this.flames(x, 0.3, z, r * 0.7, 9 * n, hue, 1.7, 2.4);
+      this.embers(x, 0.4, z, r, 10 * n, hue, 3);
+      this.mark({ x, z, r, kind: CRACK, life: 3, c: b });
     } else if (hue === 'poison') {
       this.smoke(x, 0.5, z, '#4c7018', 9 * n, r * 0.7, 1.8, 1, 0.6);
       this.embers(x, 0.4, z, r, 10 * n, 'poison', 2.4);

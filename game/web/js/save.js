@@ -6,7 +6,7 @@ export const blank = () => ({
   v: 1,
   at: 0,
   chars: [],
-  set: { quality: 'high', vol: 0.7, mus: 0.5, shake: 1, numbers: true, glow: 1, pixels: 'fine' },
+  set: { vol: 0.7, mus: 0.5, shake: 1, numbers: true, glow: 1 },
 });
 export const Save = {
   data: blank(),

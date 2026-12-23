@@ -31,6 +31,10 @@ export function roll(mult, type, o = {}) {
     s = p.sheet;
   let v = s.weapon * mult * (1 + (s.s.dmg + (s.s[type] || 0) + (o.minion ? s.s.minion : 0)) / 100) * s.more * R.range(0.88, 1.12) * (p.boost || 1);
   if (p.buffs.roar && !o.minion) v *= 1.3;
+  // Traits of great runes.
+  if (s.f.has('r:wunjo') && p.hp > s.life * 0.9) v *= 1.25;
+  v *= p.might;
+  if (s.f.has('r:nauthiz')) v *= 1 + 0.5 * (1 - clamp(p.hp / s.life));
   return v;
 }
 
@@ -61,8 +65,17 @@ export function hurt(f, dmg, type, o = {}) {
       if (p.sure) p.sure = false;
     }
   }
+  if (own && !o.dot && !o.minion && p.fromDodge > 0) {
+    v *= 1.8;
+    G.fx.star(f.x, 1.4 * f.scale, f.z, 'light', 1.3);
+    // One blow, though it may strike several at once.
+    after(0.06, () => (p.fromDodge = 0));
+  }
   if (f.shock > 0) v *= 1.25;
   if (f.stun > 0 && f.boss) v *= 1.5;
+  if (f.hex > 0) v *= 1.35;
+  if (own && s.f.has('rime') && (f.chill > 0 || f.frozen > 0)) v *= 1.3;
+  if (own && s.f.has('volva')) v *= 1 + 0.1 * ((f.burn > 0) + (f.chill > 0 || f.frozen > 0) + (f.shock > 0) + (f.rot_ > 0));
   if (f.open > 0) v *= 2;
   if (own && s.f.has('shatterer') && (f.chill > 0 || f.frozen > 0)) v *= 1.6;
   v *= 1 - (f.res?.[type] || 0) - (f.guard > 0 ? 0.5 : 0);
@@ -77,6 +90,11 @@ export function hurt(f, dmg, type, o = {}) {
   }
   v = Math.max(0, v);
   f.hp -= v;
+  if (own && s.f.has('r:tiwaz') && f.hp > 0 && f.hp < f.max * (f.boss ? 0.04 : 0.12)) {
+    f.hp = 0;
+    G.fx.star(f.x, 1.6 * f.scale, f.z, 'holy', 2.2, 0.35);
+    G.fx.bolt([f.x, 9, f.z], [f.x, 0.4, f.z], { c: '#ffc860', w: 0.12, life: 0.2, forks: 0 });
+  }
   f.woke = true;
   if (!o.dot) {
     f.flash = Math.min(1, 0.55 + (crit ? 0.45 : 0));
@@ -100,6 +118,10 @@ export function hurt(f, dmg, type, o = {}) {
       G.stop = Math.max(G.stop, 0.035);
     }
     G.audio.hit(crit ? 'crit' : type, f.x, f.z);
+    if (f.hp > 0 && G.time - (f.criedAt || -9) > (f.boss ? 2.4 : 0.45)) {
+      f.criedAt = G.time;
+      G.audio.voice(f.boss ? f.id : f.def.name, 'hurt', f.x, f.z, f.scale / (f.def.scale || 1));
+    }
     f.jolt((o.stun ?? 1) * k * 100 * (type === 'phys' ? 1.25 : 0.8) * (1 + s.s.stun / 100));
     if (o.kb && !f.heavy) {
       const q = o.kb / f.mass;
@@ -107,6 +129,7 @@ export function hurt(f, dmg, type, o = {}) {
       f.kz += Math.cos(n) * q;
     }
     ail(f, type, v, o.ail ?? 1);
+    if (own && s.f.has('rime') && type !== 'cold') f.chill = Math.max(f.chill || 0, 2);
     if (own) {
       if (s.leech) p.heal((v * s.leech) / 100, true);
       if (crit && s.f.has('roots') && !p.rootAt) {
@@ -117,12 +140,20 @@ export function hurt(f, dmg, type, o = {}) {
     }
   }
   G.ui.damage(f, v, type, crit, o.dot);
+  if (own && !o.dot && !o.minion && s.f.has('r:ingwaz') && p.swing && !p.swing.hit && G.time - p.swing.t < 1.2) {
+    p.swing.hit = true;
+    if ((p.seeds = (p.seeds || 0) + 1) % 5 === 0) {
+      G.fx.explode(f.x, f.z, 2.8, 'holy', { shake: 0.15 });
+      after(0.02, () => foesIn(f.x, f.z, 2.8).forEach((e) => hurt(e, roll(0.7, 'phys'), 'phys', { kb: 3 })));
+    }
+  }
   if (f.hp <= 0 && !f.gone) die(f, type, o);
   return v;
 }
 /** Burning, chill and freeze, shock, poison. */
 function ail(f, type, v, k) {
-  const m = k * (1 + G.player.sheet.s.ail / 100);
+  const s = G.player.sheet,
+    m = k * (1 + s.s.ail / 100) * (s.f.has('volva') ? 1.6 : 1);
   if (!m) return;
   if (type === 'fire') {
     const d = v * 0.16 * m;
@@ -158,12 +189,12 @@ function die(f, type, o) {
   f.hp = 0;
   f.act = null;
   f.onDeath?.(type);
+  G.audio.voice(f.boss ? f.id : f.def.name, 'die', f.x, f.z, f.scale / (f.def.scale || 1));
   if (f.boss) {
     G.game.bossDown(f);
     return;
   }
   const shatter = f.frozen > 0;
-  G.audio.die(f.def.name, f.x, f.z);
   G.game.credit(f);
   if (shatter) {
     f.quick = true;
@@ -189,8 +220,23 @@ function die(f, type, o) {
       foesIn(f.x, f.z, 2.4).forEach((e) => hurt(e, roll(0.6, 'light'), 'light'));
     });
   if (o.bloom && s.f.has('m:corpsebloom')) after(0.15, () => G.skills.bloom(f, 1));
+  if (s.f.has('r:othala') && R() < 0.2) wisp(f.x, f.z, 0.9);
   if (s.f.has('wisps') && R() < 0.5) wisp(f.x, f.z, 0.7);
   if (s.s.kill) p.heal(s.s.kill, true);
+  if (p.rite && s.f.has('m:redrite')) p.heal(s.life * 0.04, true);
+  if (s.f.has('frenzy')) {
+    p.frenzy = Math.min(10, (p.buffs.frenzy ? p.frenzy : 0) + 1);
+    p.buffs.frenzy = 6;
+  }
+  if (s.f.has('z:cinder') && R() < 0.125) after(0.1, () => G.skills.tear(f));
+  if (f.hex > 0 && s.f.has('m:hex'))
+    after(0.12, () => {
+      G.fx.explode(f.x, f.z, 2.8, 'seidr', { shake: 0.12 });
+      for (const e of foesIn(f.x, f.z, 2.8)) {
+        G.skills.curse(e);
+        hurt(e, f.max * 0.12 + roll(0.6, 'shadow'), 'shadow', { kb: 3 });
+      }
+    });
 }
 /** A small hunting spirit. */
 export function wisp(x, z, mult) {
