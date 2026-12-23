@@ -3,6 +3,40 @@ import { CONE, DISC, FROST, LAVA, LINE, POISON } from './fx.js';
 import { after, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, strike, warn, warnDisc, zone } from './combat.js';
 import { foeDmg, foeLife } from './data.js';
 
+/** Takes turns: only a few enemies press the attack, and never all at the same
+ * moment. The others circle, feint, and wait for an opening. */
+export const Turns = {
+  list: new Set(),
+  next: 0,
+  bigAt: 0,
+  clear() {
+    this.list.clear();
+    this.next = this.bigAt = 0;
+  },
+  ask(f, kind = 'near') {
+    if (this.next > G.time + 3) this.next = 0;
+    for (const o of this.list) if (o.gone || o.away || G.time > o.turnTill) this.list.delete(o);
+    if (this.list.has(f)) return true;
+    if (G.time < this.next && f.elite !== 2) return false;
+    const l = f.lvl,
+      max = kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
+    let n = 0;
+    for (const o of this.list) if (o.turnKind === kind) n++;
+    if (n >= max && f.elite !== 2) return false;
+    f.turnKind = kind;
+    f.turnTill = G.time + 5;
+    this.list.add(f);
+    this.next = G.time + R.range(0.2, 0.75);
+    return true;
+  },
+  /** A charged blow: one at a time, with a pause after it. */
+  big() {
+    if (this.bigAt > G.time + 12) this.bigAt = 0;
+    if (G.time < this.bigAt) return false;
+    this.bigAt = G.time + R.range(3, 5.5);
+    return true;
+  },
+};
 const fwd = (f, d) => ({ x: f.x + Math.sin(f.rot) * d, z: f.z + Math.cos(f.rot) * d });
 const swipe = (range, half, m, type, o = {}) => ({
   n: o.n || 'swing',
@@ -38,6 +72,21 @@ const burning = (x, z, r, life, dmg, src, kind = LAVA) => {
 };
 export { burning };
 
+/** A blow that is gathered for a while. Stagger the enemy and it is gone. */
+const charged = (range, r, type, o = {}) => ({
+  n: 'slam',
+  range,
+  wind: 1.45,
+  rec: 0.9,
+  cd: 9,
+  big: type,
+  ...o,
+  start(f) {
+    const c = fwd(f, 1.5);
+    warnDisc(c.x, c.z, r, this.wind, f.dmg * 2, type, f, { shake: 0.35, push: 9 });
+  },
+});
+
 export const FOES = {
   husk: {
     rig: 'husk',
@@ -47,7 +96,8 @@ export const FOES = {
     r: 0.5,
     mass: 1,
     attacks: [
-      swipe(1.7, 0.8, 1, 'phys', { wind: 0.55 }),
+      swipe(1.7, 0.8, 1, 'phys', { wind: 0.5, chain: 0.4 }),
+      charged(1.9, 2.5, 'phys'),
       {
         n: 'leap',
         range: 5.5,
@@ -71,21 +121,26 @@ export const FOES = {
   gnawer: {
     rig: 'gnawer',
     life: 0.5,
-    dmg: 0.6,
-    speed: 6.2,
+    dmg: 0.7,
+    speed: 6.4,
     r: 0.45,
     mass: 0.6,
-    circle: true,
+    ring: [5, 7.5],
+    pace: 0.8,
+    weave: 0.9,
+    evade: 0.3,
+    behind: true,
+    runs: true,
     attacks: [
       {
         n: 'bite',
-        range: 3.4,
-        wind: 0.36,
-        rec: 0.4,
+        range: 4,
+        wind: 0.42,
+        rec: 0.35,
         cd: 1.6,
         start(f) {
-          after(0.36, () => {
-            if (!f.gone && !(f.stun > 0)) f.dash = { rot: f.rot, v: 15, t: 0.2, dmg: 1 };
+          after(0.42, () => {
+            if (!f.gone && !(f.stun > 0) && !(f.frozen > 0)) f.dash = { rot: f.rot, v: 17, t: 0.26, dmg: 1 };
           });
         },
       },
@@ -99,9 +154,48 @@ export const FOES = {
     r: 0.45,
     mass: 0.8,
     keep: [6, 11],
+    weave: 0.5,
+    evade: 0.2,
+    shy: true,
     blood: 'phys',
     gib: '#c8c0a0',
     attacks: [
+      {
+        n: 'bow',
+        range: 14,
+        min: 4,
+        wind: 1.7,
+        rec: 0.7,
+        cd: 9,
+        sight: true,
+        big: 'cold',
+        start(f) {
+          warn(
+            { kind: LINE, x: f.x, z: f.z, r: 0.7, len: 18, rot: f.rot },
+            1.7,
+            () => {
+              shoot({
+                team: 0,
+                rig: 'frost',
+                scale: 1.5,
+                x: f.x,
+                z: f.z,
+                rot: f.rot,
+                v: 32,
+                r: 0.4,
+                life: 0.8,
+                dmg: f.dmg * 1.9,
+                type: 'cold',
+                src: f,
+                trail: 'cold',
+              });
+              G.audio.bow(0.6, f.x, f.z);
+              G.gfx.shake(0.12);
+            },
+            f,
+          );
+        },
+      },
       {
         n: 'bow',
         range: 13,
@@ -177,6 +271,9 @@ export const FOES = {
     r: 0.6,
     mass: 2,
     slowTurn: 2.6,
+    ring: [2.8, 4],
+    pace: 0.7,
+    guards: true,
     blood: 'phys',
     gib: '#5c6470',
     block: (f, n) => !(f.stun > 0) && !(f.frozen > 0) && !f.at && Math.abs(angDiff(f.rot + Math.PI, n)) < 1.05,
@@ -209,6 +306,7 @@ export const FOES = {
     speed: 2.1,
     r: 0.7,
     mass: 1.6,
+    free: true,
     noCorpse: true,
     gib: '#8ca050',
     blood: 'poison',
@@ -272,6 +370,7 @@ export const FOES = {
     r: 0.5,
     mass: 0.9,
     keep: [7, 11],
+    shy: true,
     float: true,
     gib: '#28443c',
     attacks: [
@@ -331,6 +430,8 @@ export const FOES = {
     speed: 2.7,
     r: 0.85,
     mass: 4,
+    ring: [5.5, 8],
+    pace: 0.5,
     scale: 1.05,
     top: 2.7,
     attacks: [
@@ -353,8 +454,9 @@ export const FOES = {
         rec: 0.3,
         cd: 6,
         sight: true,
+        big: 'phys',
         start(f) {
-          f.turnless = 0.85;
+          G.audio.roar(1.9, f.x, f.z);
           warn(
             { kind: LINE, x: f.x, z: f.z, r: 2, len: 13, rot: f.rot },
             1.05,
@@ -376,6 +478,12 @@ export const FOES = {
     r: 0.45,
     mass: 0.7,
     float: true,
+    ring: [5, 8],
+    pace: 0.8,
+    weave: 0.7,
+    evade: 0.25,
+    behind: true,
+    veil: 0.5,
     noCorpse: true,
     blood: 'shadow',
     gib: '#30305c',
@@ -419,6 +527,10 @@ export const FOES = {
     r: 0.4,
     mass: 0.5,
     keep: [5, 9],
+    weave: 0.9,
+    evade: 0.3,
+    hops: true,
+    shy: true,
     gib: '#702818',
     attacks: [
       {
@@ -447,6 +559,9 @@ export const FOES = {
     r: 0.8,
     mass: 4,
     top: 3,
+    ring: [3.5, 5.5],
+    pace: 0.35,
+    wakes: 7,
     res: { cold: 0.6 },
     blood: 'cold',
     gib: '#80b8e0',
@@ -455,16 +570,16 @@ export const FOES = {
       {
         n: 'slam',
         range: 9,
-        wind: 0.9,
+        wind: 1.1,
         rec: 0.9,
         cd: 4.5,
+        big: 'cold',
         start(f) {
           for (let i = -1; i <= 1; i++) {
-            const rot = f.rot + i * 0.42;
             warn(
-              { kind: LINE, x: f.x, z: f.z, r: 1.3, len: 10, rot, c: '#60b0ff' },
-              0.9,
-              () => {
+              { kind: LINE, x: f.x, z: f.z, r: 1.3, len: 10, rot: f.rot + i * 0.42 },
+              1.1,
+              ({ rot }) => {
                 for (let k = 1; k < 9; k++)
                   after(k * 0.025, () => {
                     const x = f.x + Math.sin(rot) * k * 1.15,
@@ -595,6 +710,8 @@ export const FOES = {
     r: 0.7,
     mass: 1.5,
     noCorpse: true,
+    ring: [4, 6],
+    pace: 0.6,
     blood: 'shadow',
     gib: '#5c2090',
     top: 1.7,
@@ -610,7 +727,7 @@ export const FOES = {
             d = Math.min(dist(f, t), 6),
             c = fwd(f, d),
             r = 1.7 * f.scale;
-          warnDisc(c.x, c.z, r, 0.95, f.dmg, 'shadow', f, { shake: 0.1 });
+          warnDisc(c.x, c.z, r, 0.95, f.dmg, 'shadow', f, { shake: 0.1, fixed: true });
           after(0.45, () => {
             if (!f.gone && !(f.stun > 0)) f.hop = { x0: f.x, z0: f.z, ...G.world.near(c.x, c.z), t: 0 };
           });
@@ -835,7 +952,7 @@ export class Foe {
   begin(a) {
     this.at = { a, t: 0, len: a.wind + a.rec };
     this.cds.set(a, a.cd * R.range(0.85, 1.3));
-    if (this.target) this.rot = angTo(this, this.target) + (this.turnless ? 0 : 0);
+    if (this.def.veil) this.fade = 0;
     a.start(this);
   }
   drive(dir, k, dt) {
@@ -935,7 +1052,7 @@ export class Foe {
     if (!this.woke) {
       this.run = 0;
       this.act = null;
-      if (far < 13 && !p.dead && G.world.sees(this, p)) {
+      if (far < (this.def.wakes || 13) && !p.dead && G.world.sees(this, p)) {
         this.woke = true;
       } else return true;
       if (this.pack) for (const f of this.pack) if (!f.woke) after(R() * 0.5, () => (f.woke = true));
@@ -972,53 +1089,79 @@ export class Foe {
       return;
     }
     if (this.at) {
-      const s = this.at;
+      const s = this.at,
+        lock = s.a.wind * 0.62;
       s.t += dt;
-      if (s.t < s.a.wind * 0.3 && !this.turnless) this.rot = turnTo(this.rot, this.rot, 0);
+      // Turns with its target at first, then commits. A glint marks that moment.
+      if (s.t < lock) this.rot = turnTo(this.rot, dir, (this.def.slowTurn || 4.5) * dt);
+      else if (!s.lit) {
+        s.lit = true;
+        G.fx.p.emit({ p: [this.x, this.top * 0.92, this.z], life: 0.2, s0: 0.5 * this.scale, s1: 0.1, c0: col('#fff0d0', 0.9), k: 6, spin: 4 });
+      }
+      if (s.a.big && s.t < s.a.wind) {
+        this.gather = s.t / s.a.wind;
+        if (R() < dt * 26) G.fx.motes(this.x, 1.1 * this.scale, this.z, 1.5, 1, s.a.big === 'phys' ? 'fire' : s.a.big);
+      } else this.gather = 0;
       this.act = { n: s.a.n, t: s.t < s.a.wind ? (0.5 * s.t) / s.a.wind : 0.5 + (0.5 * (s.t - s.a.wind)) / s.a.rec };
       if (s.t >= s.len) {
         this.at = null;
         this.act = null;
-        this.turnless = 0;
-        this.wait = R.range(0.1, 0.5) / q;
+        if (s.a.chain && !s.again && d < s.a.range + 1 && R() < s.a.chain) {
+          this.begin(s.a);
+          this.at.again = true;
+          return;
+        }
+        this.rest(q);
       }
       return;
     }
+    this.gather = 0;
     if (this.def.think) {
       this.def.think(this, dt, t, d);
       return;
     }
-    if ((this.wait -= dt) <= 0) {
-      const see = d < 14 && G.world.sees(this, t),
-        l = this.def.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0) && see);
-      if (l.length) {
-        this.begin(l.length > 1 && R() < 0.65 ? l[l.length - 1] : l[0]);
-        return;
+    const def = this.def,
+      me = t === G.player,
+      // Walk: straight when the way is clear, otherwise follow the paths.
+      see = (this.look = (this.look || 0) - dt) <= 0 ? ((this.look = 0.3), (this.clear = G.world.sees(this, t, this.r * 0.8))) : this.clear;
+    this.wait -= dt * q;
+    if (this.turnT > 0 && (this.turnT -= dt) <= 0) this.rest(q);
+    if (me && see && d < 9) this.evade(dt, d);
+    if (this.dash) return;
+    const mine = def.free || !me || def.keep || this.turnT > 0;
+    if (!mine && this.wait <= 0 && see && d < 8.5 && Turns.ask(this)) this.turnT = 4;
+    if ((mine || this.turnT > 0) && (this.wait <= 0 || this.turnT > 0) && d < 14 && see) {
+      const l = def.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0));
+      if (l.length && (!me || !def.keep || Turns.ask(this, 'far'))) {
+        const big = l.find((a) => a.big),
+          rest = l.filter((a) => a !== big);
+        if (big && (R() < 0.45 || !rest.length) && Turns.big()) return this.begin(big);
+        if (rest.length) return this.begin(rest.length > 1 && R() < 0.6 ? rest[rest.length - 1] : rest[0]);
       }
-      this.wait = 0.12;
+      if (def.keep) this.wait = 0.2;
     }
-    // Walk: straight when the way is clear, otherwise follow the paths.
-    const see = (this.look = (this.look || 0) - dt) <= 0 ? ((this.look = 0.3), (this.clear = G.world.sees(this, t, this.r * 0.8))) : this.clear;
     let go = see ? dir : G.world.way2player(this),
       k = 1;
     if (go == null) {
       this.rot = turnTo(this.rot, dir, 5 * dt);
       return;
     }
-    if (this.def.keep && see) {
-      const [a, b] = this.def.keep;
-      this.side ||= R() < 0.5 ? 1 : -1;
+    this.side ||= R() < 0.5 ? 1 : -1;
+    if (see && (this.backT = (this.backT || 0) - dt) > 0 && d < 9) {
+      // Just struck: out of reach again.
+      go = dir + Math.PI + this.side * 0.7;
+      k = def.runs ? 1.1 : 0.6;
+    } else if (def.keep && see) {
+      const [a, b] = def.keep;
       if (d < a) go = dir + Math.PI + this.side * 0.4;
       else if (d < b) {
         go = dir + this.side * 1.45;
         k = 0.45;
         if (R() < dt * 0.3) this.side *= -1;
-      }
-    } else if (this.def.circle && see && d < 5 && this.cds.get(this.def.attacks[0]) > 0) {
-      this.side ||= R() < 0.5 ? 1 : -1;
-      go = dir + this.side * 1.3;
-      k = 0.8;
-    } else if (d < 0.35) k = 0;
+      } else go += this.side * (def.weave || 0) * 0.6;
+    } else if (me && see && !def.free && !(this.turnT > 0)) [go, k] = this.stalk(dt, t, d, dir);
+    else if (d < 0.35) k = 0;
+    if (def.veil) this.fade = damp(this.fade || 0, this.turnT > 0 || !me || d > 11 ? 0 : def.veil, 5, dt);
     let sx = Math.sin(go),
       sz = Math.cos(go);
     for (const o of G.near)
@@ -1026,14 +1169,70 @@ export class Foe {
         const dx = this.x - o.x,
           dz = this.z - o.z,
           e = Math.hypot(dx, dz),
-          m = this.r + o.r + 0.25;
+          // Those who wait give each other room, so they end up on all sides.
+          m = this.r + o.r + (this.turnT > 0 || o.turnT > 0 ? 0.25 : 1.1);
         if (e < m && e > 0.01) {
           sx += (dx / e) * (1 - e / m) * 1.6;
           sz += (dz / e) * (1 - e / m) * 1.6;
         }
       }
-    if (k) this.drive(Math.atan2(sx, sz), k, dt);
-    this.rot = turnTo(this.rot, dir + 0, (this.def.slowTurn || 7) * dt);
+    if (k > 0.02) this.drive(Math.atan2(sx, sz), k, dt);
+    this.rot = turnTo(this.rot, def.runs && this.backT > 0 ? go : dir, (def.slowTurn || 7) * dt);
+  }
+  /** Gives the turn away and breathes for a moment. */
+  rest(q = 1) {
+    Turns.list.delete(this);
+    this.turnT = 0;
+    this.backT = R.range(0.4, 1.1);
+    this.wait = (this.def.keep ? R.range(0.5, 1.4) : R.range(0.7, 2.2)) / q;
+  }
+  /** Waiting for a turn: hold a distance, move around, feint, stand and stare. */
+  stalk(dt, t, d, dir) {
+    const def = this.def,
+      [a, b] = def.ring || [3.2, 5],
+      pace = def.pace || 0.45;
+    if (d > b + 0.4) return [dir + this.side * (def.weave || 0.25) * clamp((d - b) / 5), 1];
+    if ((this.moodT = (this.moodT || 0) - dt) <= 0) {
+      const r = R();
+      this.mood = r < 0.24 ? 'stare' : r < 0.42 ? 'feint' : 'circle';
+      this.moodT = this.mood === 'feint' ? 0.42 : R.range(0.6, 1.7);
+      if (R() < 0.35) this.side *= -1;
+      if (def.behind && t.rot != null) this.side = angDiff(angTo(t, this), t.rot + Math.PI) > 0 ? -1 : 1;
+    }
+    if (def.guards) {
+      // Shields stand between the player and whoever shoots from behind them.
+      const w = G.near.find((o) => o.def.keep && !o.gone && dist(o, this) < 9);
+      if (w) {
+        const h = angTo(t, w),
+          x = t.x + Math.sin(h) * (a + t.r + 0.8),
+          z = t.z + Math.cos(h) * (a + t.r + 0.8);
+        if (Math.hypot(x - this.x, z - this.z) > 0.6) return [angTo(this, { x, z }), 0.9];
+      }
+    }
+    if (d < a - 0.3) return [dir + Math.PI + this.side * 0.6, 0.75];
+    if (this.mood === 'stare') return [dir, 0];
+    if (this.mood === 'feint') return [dir, d > a - 0.2 ? 1 : 0];
+    return [dir + this.side * (d > (a + b) / 2 ? 1.3 : 1.75), pace];
+  }
+  /** Quick ones jump out of the line of fire. Shy ones jump away from you. */
+  evade(dt, d) {
+    const p = G.player,
+      n = p.now;
+    if ((this.evadeT = (this.evadeT || 0) - dt) > 0 || this.chill > 0) return;
+    let hop = null;
+    if (this.def.evade && n && n !== this.sawN) {
+      this.sawN = n;
+      if (Math.abs(angDiff(p.rot, angTo(p, this))) < 0.35 && R() < this.def.evade) hop = angTo(p, this) + this.side * 1.4;
+    }
+    if (hop == null && this.def.shy && d < 2.6 && R() < dt * 2.5) hop = angTo(p, this) + this.side * R.range(0, 0.7);
+    if (hop == null) return;
+    const x = this.x + Math.sin(hop) * 2.2,
+      z = this.z + Math.cos(hop) * 2.2;
+    if (!G.world.free(x, z)) return;
+    this.evadeT = R.range(2.5, 4.5);
+    this.side *= -1;
+    G.fx.smoke(this.x, 0.1, this.z, '#4c4640', 2, 0.35, 0.6, 0.6, 0.5);
+    this.dash = { rot: hop, face: this.rot, v: 13, t: 0.18, soft: true };
   }
   charge(dt) {
     const c = this.dash;
@@ -1042,14 +1241,15 @@ export class Foe {
       z = this.z;
     this.x += Math.sin(c.rot) * c.v * dt;
     this.z += Math.cos(c.rot) * c.v * dt;
-    this.rot = c.rot;
+    this.rot = c.face ?? c.rot;
     this.run = 1;
     this.moved = true;
     this.walk += dt * 16;
+    if (c.soft) this.y = Math.max(0, Math.sin(clamp(c.t / 0.18) * Math.PI)) * 0.45;
     if (c.dust) G.fx.smoke(this.x, 0.1, this.z, '#4c4038', 1, 0.6, 0.9, 1, 0.8);
     c.seen ||= new Set();
     for (const t of allies())
-      if (!c.seen.has(t) && dist(this, t) < this.r + t.r + 0.35) {
+      if (!c.soft && !c.seen.has(t) && dist(this, t) < this.r + t.r + 0.35) {
         c.seen.add(t);
         strike(t, this.dmg * c.dmg, 'phys', this, { push: c.push || 4, rot: c.rot });
       }
@@ -1066,9 +1266,20 @@ export class Foe {
       this.dash = null;
       c.end?.(false);
     }
-    if (!this.dash) this.wait = 0.4;
+    if (!this.dash) {
+      if (c.soft) this.y = 0;
+      else if (!this.boss && !this.at) this.rest();
+      else this.wait = 0.4;
+    }
   }
   draw() {
+    const g = this.at ? this.gather || 0 : 0;
+    if (g) {
+      this.aura = (this.aura0 ??= this.aura || 0) + g * 1.1;
+    } else if (this.aura0 != null) {
+      this.aura = this.aura0;
+      this.aura0 = null;
+    }
     if (this.away && !this.def.rig.startsWith('worm')) return;
     if (this.away && this.up <= 0) return;
     G.rigs.add(this.def.rig, this);

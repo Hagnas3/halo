@@ -28,7 +28,7 @@ export class Particles {
     ['A', 'B', 'C', 'D', 'E', 'F'].forEach((n, i) => g.setAttribute('i' + n, new T.InterleavedBufferAttribute(this.buf, 4, i * 4)));
     g.instanceCount = MAX;
     this.mat = new T.ShaderMaterial({
-      uniforms: { uTime: U.uTime, fogColor: { value: new T.Color() }, fogDensity: { value: 0 } },
+      uniforms: { uTime: U.uTime, uGlow: U.uGlow, fogColor: { value: new T.Color() }, fogDensity: { value: 0 } },
       transparent: true,
       depthWrite: false,
       blending: T.CustomBlending,
@@ -57,7 +57,7 @@ void main(){
   vCol=vec4(mix(iC.rgb,iD.rgb,k),fade);vK=vec3(iE.x,k,iE.w);vFog=-mv.z;
 }`,
       fragmentShader: `
-varying vec2 vUv;varying vec4 vCol;varying vec3 vK;varying float vFog;uniform vec3 fogColor;uniform float fogDensity;${NOISE}
+varying vec2 vUv;varying vec4 vCol;varying vec3 vK;varying float vFog;uniform vec3 fogColor;uniform float fogDensity,uGlow;${NOISE}
 void main(){
   float r=length(vUv),a=0.;int t=int(vK.x+.5);float hot=0.;
   if(t==0){a=exp(-r*r*4.5)*smoothstep(1.,.6,r);}
@@ -65,14 +65,17 @@ void main(){
   else if(t==2){float n=fbm(vUv*1.6+vK.y*.8+vCol.r*3.);a=smoothstep(1.,.15,r+n*.55-.1)*.6;}
   else if(t==3){a=smoothstep(.16,0.,abs(r-.82));}
   else if(t==4){a=step(abs(vUv.x)*1.8+abs(vUv.y),1.)*(.55+.45*step(0.,vUv.x));}
-  else if(t==5){float n=fbm(vUv*2.+vec2(0.,-vK.y*3.));a=smoothstep(.0,.35,(1.-r)*1.1-n*(.35+vK.y));hot=a*(1.-vK.y);}
+  else if(t==5){float n=fbm(vUv*2.+vec2(0.,-vK.y*3.));float b=(1.-r)*1.1-n*(.4+vK.y);a=smoothstep(.06,.2,b);hot=smoothstep(.15,.45,b)*(1.-vK.y);}
   else if(t==6){a=exp(-abs(vUv.x*vUv.y)*60.)*smoothstep(1.,0.,r)+exp(-r*r*22.);hot=a*.5;}
   else{a=step(length(vUv*vec2(2.1,1.)),.9);}
   a*=vCol.a;if(a<.004)discard;
   float f=exp(-fogDensity*fogDensity*vFog*vFog);
-  vec3 c=vCol.rgb*(1.+hot*1.2);
+  vec3 c=vCol.rgb*(1.+hot*.6);
+  if(t==5)c*=mix(vec3(.55,.22,.2),vec3(1.),smoothstep(.0,.8,hot+vCol.a*.1));
+  // Light adds up fast where many pieces overlap, so each one gives only a little.
+  if(vK.z>.5){float m=max(c.r,max(c.g,c.b));c*=min(1.,1.15/max(m,.001));a*=(t==0?.34:t==5?.42:.5)*uGlow;}
   if(vK.z<.5)c=mix(fogColor,c,f);else c*=f;
-  gl_FragColor=vec4(c*a,a*(1.-vK.z));
+  gl_FragColor=vec4(c*a,a*(1.-vK.z*(t==5?.45:.8)));
 }`,
     });
     this.mesh = new T.Mesh(g, this.mat);

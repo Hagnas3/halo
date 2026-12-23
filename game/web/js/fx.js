@@ -50,9 +50,9 @@ gl_Position=projectionMatrix*viewMatrix*vec4(iA.x+w.x,.05,iA.y+w.y,1.);}`,
     fragmentShader: `varying vec2 vUv;varying vec4 vA,vC;varying vec2 vS;uniform float uTime;${NOISE}
 void main(){
   int k=int(vA.w+.5);float pr=vA.y,r=length(vUv),a=0.,add=1.;vec3 c=vC.rgb;vec2 m=vUv*vS;float px=.09;
-  if(k==0){if(r>1.)discard;float e=smoothstep(px*1.6,0.,abs(r-1.+px/vS.x)*vS.x);a=e*.9+.13+(r<pr?.22+.25*smoothstep(pr-.25,pr,r):0.);add=.6;}
-  else if(k==1){float an=abs(atan(vUv.x,-vUv.y));float h=vA.x;if(r>1.||an>h)discard;float e=max(smoothstep(px*1.6,0.,(1.-r)*vS.x),smoothstep(px*1.6,0.,(h-an)*r*vS.x));a=e*.9+.12+(r<pr?.22+.2*smoothstep(pr-.2,pr,r):0.);add=.6;}
-  else if(k==2){vec2 q=vUv;float y=(1.-q.y)*.5;float e=smoothstep(px*1.6,0.,min((1.-abs(q.x))*vS.x,(1.-abs(q.y))*vS.y));a=e*.8+.12+(y<pr?.22+.25*smoothstep(pr-.12,pr,y):0.);add=.6;}
+  if(k<3){ // The ground darkens and smoulders where a great blow will land. No outline, nothing that grows.
+    float n=fbm(m*1.15+vC.r*3.+uTime*.12),in_=k==0?(1.-r)*vS.x:k==1?min((1.-r)*vS.x,(vA.x-abs(atan(vUv.x,-vUv.y)))*r*vS.x):min((1.-abs(vUv.x))*vS.x,(1.-abs(vUv.y))*vS.y);
+    float w=smoothstep(0.,.75,in_-n*.5+.12);float em=smoothstep(.07,.0,abs(n-.47))*w*pr;a=w*(.2+.38*pr);a=max(a,em*.75);c=c*em*.9;add=0.;}
   else if(k==3){float n=fbm(m*1.4+vA.x);a=smoothstep(1.,.3,r+n*.7-.2)*.75;c=vec3(.004);float em=smoothstep(.55,.62,n)*smoothstep(1.,.2,r)*pr;c+=vC.rgb*em*3.;add=0.;}
   else if(k==4){float n=fbm(m*2.+vA.x)+.35*fbm(m*7.);a=smoothstep(.02,.1,(1.-r)*1.1-n)*.8;c*=.35+.4*n;add=0.;}
   else if(k==5){float an=atan(vUv.x,vUv.y)+uTime*.25;float ring=smoothstep(.03,0.,abs(r-.94))+smoothstep(.02,0.,abs(r-.72));float sp=smoothstep(.12,.02,abs(fract(an/6.2832*12.)-.5)*r)*step(.72,r)*step(r,.94);
@@ -65,7 +65,7 @@ void main(){
   else if(k==11){float e=smoothstep(.2,0.,abs(r-.96)*vS.x);a=(e+.2*(1.-r)+.12*sin(uTime*6.-r*12.)+.1)*pr;if(r>1.)discard;add=.7;}
   else if(k==13){a=smoothstep(.55,0.,abs(r-.94)*vS.x)*(.7+.5*fbm(m*2.));}
   else{float an=atan(vUv.x,vUv.y);float sw=fbm(vec2(an*1.6+r*5.-uTime*2.5,r*3.-uTime));a=smoothstep(1.,.55,r)*pr;c=mix(vec3(0.),vC.rgb*2.5,smoothstep(.35,.95,r)*sw*1.8);add=0.;}
-  a*=vC.a;if(a<.004)discard;gl_FragColor=vec4(c*a,a*(1.-add));}`,
+  c=min(c,vec3(1.1));a*=vC.a;if(add>.15){c*=.62;a*=k==5?.3:.7;}if(a<.004)discard;gl_FragColor=vec4(c*a,a*(1.-add));}`,
   });
 
 /** A growing list of copies of one flat shape, rewritten every frame. */
@@ -193,7 +193,7 @@ export class Fx {
         blendSrcAlpha: T.ZeroFactor,
         blendDstAlpha: T.OneFactor,
         vertexShader: `attribute vec4 iA,iB,iC;varying vec2 vUv;varying vec4 vB,vC;void main(){vUv=position.xy;vB=iB;vC=iC;float c=cos(iA.w),s=sin(iA.w);vec2 q=vec2(position.x,-position.y)*iB.x;float h=iA.y+iB.w*q.x;vec2 w=vec2(q.x*c+q.y*s,-q.x*s+q.y*c);gl_Position=projectionMatrix*viewMatrix*vec4(iA.x+w.x,h,iA.z+w.y,1.);}`,
-        fragmentShader: `varying vec2 vUv;varying vec4 vB,vC;${NOISE}void main(){float r=length(vUv);if(r>1.)discard;float an=atan(vUv.x,-vUv.y)/vB.y;if(abs(an)>1.)discard;float dir=sign(vC.a);float u=(an*dir+1.)*.5,k=vB.z;float head=k*1.5;float tr=smoothstep(head-.75,head,u)*step(u,head);float n=fbm(vec2(an*5.,r*9.));float inner=.45+.3*(1.-u*.6);float w=smoothstep(inner,.97,r)*smoothstep(1.,.965,r);float a=w*tr*(1.-smoothstep(.55,1.,k))*(.5+n);gl_FragColor=vec4(vC.rgb*a*2.6+vec3(1.)*pow(w,7.)*tr*(1.-k)*1.2,a);}`,
+        fragmentShader: `varying vec2 vUv;varying vec4 vB,vC;${NOISE}void main(){float r=length(vUv);if(r>1.)discard;float an=atan(vUv.x,-vUv.y)/vB.y;if(abs(an)>1.)discard;float dir=sign(vC.a);float u=(an*dir+1.)*.5,k=vB.z;float head=k*1.5;float tr=smoothstep(head-.75,head,u)*step(u,head);float n=fbm(vec2(an*5.,r*9.));float inner=.45+.3*(1.-u*.6);float w=smoothstep(inner,.97,r)*smoothstep(1.,.965,r);float a=w*tr*(1.-smoothstep(.55,1.,k))*(.5+n);gl_FragColor=vec4(min(vC.rgb,vec3(1.))*a*1.05+vec3(1.)*pow(w,7.)*tr*(1.-k)*.45,a);}`,
       }),
       60,
       9,
@@ -214,7 +214,8 @@ export class Fx {
         side: T.DoubleSide,
         blending: T.AdditiveBlending,
         vertexShader: 'attribute vec4 color;varying vec4 vC;void main(){vC=color;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
-        fragmentShader: 'varying vec4 vC;void main(){float d=1.-abs(vC.a);gl_FragColor=vec4(vC.rgb*(pow(d,1.5)+pow(d,8.)*2.),1.);}',
+        fragmentShader:
+          'varying vec4 vC;void main(){float d=1.-abs(vC.a);gl_FragColor=vec4(min(vC.rgb,vec3(1.2))*(pow(d,1.5)*.45+pow(d,8.)*.6),1.);}',
       }),
     );
     this.bm.frustumCulled = false;
@@ -474,7 +475,7 @@ export class Fx {
       n = Math.min(3.2, r / 2);
     this.ring(x, z, r * 1.35, b, 0.45, 3);
     this.light(x, 1.8, z, b, 60 + r * 28, 0.5, r * 3.2 + 5);
-    this.p.emit({ p: [x, y, z], life: 0.22, s0: r * 0.7, s1: r * 1.25, c0: col(a, 2.4), c1: col(b, 0.5), k: GLOW });
+    this.p.emit({ p: [x, y, z], life: 0.22, s0: r * 0.7, s1: r * 1.25, c0: col(a, 0.8), c1: col(b, 0.3), k: GLOW });
     this.burst(x, y, z, hue, 16 + 12 * n, 6 + r * 2.4, 1.1);
     if (hue === 'fire') {
       this.flames(x, 0.4, z, r * 0.75, 10 * n + 6, 'fire', 1.6 + r * 0.25, 3);
@@ -525,6 +526,7 @@ export class Fx {
     for (let i = this.tele.length - 1; i >= 0; i--) {
       const w = this.tele[i];
       w.t += dt;
+      w.sync?.();
       if (w.t >= w.time + 0.08 || w.off) this.tele.splice(i, 1);
     }
     const q = this.gq;
@@ -548,8 +550,9 @@ export class Fx {
       );
     }
     for (const w of this.tele) {
+      if (w.hide) continue;
       const u = clamp(w.t / w.time),
-        c = col(w.c, 1.1 + (u > 0.88 ? 1.6 : 0));
+        c = col(w.c, 1);
       q.put(
         w.x,
         w.z,

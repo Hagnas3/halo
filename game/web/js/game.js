@@ -6,15 +6,37 @@ import { World, BIOMES } from './world.js';
 import { Audio } from './audio.js';
 import { Player } from './player.js';
 import { Boss, BOSSES } from './bosses.js';
-import { FOES, spawn } from './foes.js';
+import { FOES, Turns, spawn } from './foes.js';
 import { after, foesIn, updateShots, updateZones } from './combat.js';
 import { CLASSES, FAUNA, RARITY, SLOTS, UNIQUES, ZONES, foeXp, makeItem, salvage } from './data.js';
 import { GLOW } from './particles.js';
 import { Save } from './save.js';
 import { UI } from './ui.js';
+import { itemCanvas } from './sprites.js';
+import * as T from '../lib/three.js';
 
 const BAG = 40;
-const wipe = () =>
+/** An item on the ground is its own little drawing, standing up. */
+const show = (d) => {
+    const t = new T.CanvasTexture(itemCanvas(d.item));
+    t.magFilter = t.minFilter = T.NearestFilter;
+    t.generateMipmaps = false;
+    t.colorSpace = T.SRGBColorSpace;
+    d.pic = new T.Sprite(new T.SpriteMaterial({ map: t, alphaTest: 0.5, transparent: false, color: new T.Color(1.5, 1.5, 1.5) }));
+    d.pic.center.set(0.5, 0);
+    d.pic.scale.setScalar(0.95 + d.item.rar * 0.06);
+    G.gfx.scene.add(d.pic);
+  },
+  unshow = (d) => {
+    if (!d.pic) return;
+    G.gfx.scene.remove(d.pic);
+    d.pic.material.map.dispose();
+    d.pic.material.dispose();
+    d.pic = null;
+  };
+const wipe = () => {
+  Turns.clear();
+  for (const d of G.drops || []) unshow(d);
   Object.assign(G, {
     foes: [],
     near: [],
@@ -26,6 +48,7 @@ const wipe = () =>
     drops: [],
     stats: { kills: G.stats?.kills || 0 },
   });
+};
 wipe();
 Object.assign(G, { time: 0, stop: 0, slowFor: 0, frame: 0, state: 'title', player: null });
 G.input = { mx: 0, mz: 0, aim: { x: 0, z: 0 }, nx: 0, ny: 0, down: {}, held: new Set() };
@@ -89,6 +112,7 @@ G.game = {
       safe: 1.5,
       chill: 0,
       heals: 0,
+      fills: 0,
     });
     G.gfx.focus.set(p.x, 0, p.z);
     this.level = 1;
@@ -328,7 +352,7 @@ G.game = {
       size = f.gen ? 0.4 : 1;
     p.xp(foeXp(f.lvl) * [1, 2, 6][f.elite] * (0.55 + 0.45 * f.def.life) * k * size);
     p.flaskK += f.elite ? 3 : size;
-    if (p.flaskK >= 9) {
+    if (p.flaskK >= 12) {
       p.flaskK = 0;
       const i = p.flasks[0] <= p.flasks[1] ? 0 : 1;
       if (p.flasks[i] < 3) p.flasks[i]++;
@@ -362,8 +386,14 @@ G.game = {
     this.drop({ embers: n }, x, z);
   },
   drop(d, x, z) {
-    const a = R() * TAU,
-      q = G.world.near(x + Math.cos(a) * R.range(0.5, 1.9), z + Math.sin(a) * R.range(0.5, 1.9), 4);
+    // Items land apart from each other, so that each one can be seen and picked up.
+    let q;
+    for (let i = 0; i < 30; i++) {
+      const a = R() * TAU,
+        r = R.range(0.6, 1.6 + i * 0.13);
+      q = G.world.near(x + Math.cos(a) * r, z + Math.sin(a) * r, 4);
+      if (!d.item || !G.drops.some((o) => o.item && !o.done && Math.hypot(o.tx - q.x, o.tz - q.z) < 1.7)) break;
+    }
     G.drops.push({ ...d, x, z, tx: q.x, tz: q.z, t: 0 });
   },
   grab(d) {
@@ -666,7 +696,7 @@ function campLife(dt) {
     n = G.player?.ch.beacons.length ?? 2,
     k = 1 + n * 0.16;
   NPCS.t += dt;
-  if (R() < dt * 55 * k) G.fx.flames(c.x, 0.3, c.z, 0.85 * k, 1, 'fire', 2.1 * k, 4.2);
+  if (R() < dt * 55 * k) G.fx.flames(c.x, 0.5, c.z, 0.5 * k, 1, 'fire', 1.15 * k, 4.4);
   if (R() < dt * 16) G.fx.embers(c.x, 0.8, c.z, 0.9, 1, 'fire', 4);
   if (R() < dt * 4) G.fx.smoke(c.x, 3.4, c.z, '#201c1a', 1, 0.7, 2.4, 2.4, 0.5);
   G.gfx.light(c.x, 2.6, c.z, '#ff8a38', 95 * k + Math.sin(NPCS.t * 9) * 7, 26);
@@ -727,32 +757,39 @@ function drops(dt, p) {
       }
     }
     if (d.done) {
+      unshow(d);
       G.drops.splice(i, 1);
       continue;
     }
+    if (d.item) {
+      if (!d.pic) show(d);
+      d.pic.visible = e < 30;
+      d.pic.position.set(d.x, (d.y || 0) + 0.12 + Math.sin(d.t * 2.4) * 0.05, d.z);
+    }
     if (e > 30) continue;
-    G.rigs.add('loot', {
-      x: d.x,
-      y: (d.y || 0) + 0.15 + Math.sin(d.t * 3) * 0.06,
-      z: d.z,
-      rot: d.t * 1.5,
-      clock: 0,
-      seed: 0,
-      scale: d.embers ? 0.6 : 0.8 + r * 0.14,
-      tint: col(c, 1),
-    });
+    if (d.embers)
+      G.rigs.add('loot', {
+        x: d.x,
+        y: (d.y || 0) + 0.15 + Math.sin(d.t * 3) * 0.06,
+        z: d.z,
+        rot: d.t * 1.5,
+        clock: 0,
+        seed: 0,
+        scale: 0.6,
+        tint: col(c, 1),
+      });
     if (r >= 2) {
-      G.gfx.light(d.x, 1, d.z, c, r === 3 ? 26 : 12, 6);
+      G.gfx.light(d.x, 1, d.z, c, r === 3 ? 22 : 9, 5);
       G.fx.p.emit({
         p: [d.x + R.range(-0.05, 0.05), 0.2, d.z + R.range(-0.05, 0.05)],
         v: [0, 9, 0],
         life: 0.42,
-        s0: 0.12 + r * 0.03,
+        s0: 0.07 + r * 0.02,
         s1: 0.02,
-        c0: col(c, 1.4),
+        c0: col(c, 0.8),
         k: GLOW,
       });
-      if (R() < dt * 8) G.fx.embers(d.x, 0.3, d.z, 0.3, 1, r === 3 ? 'fire' : 'holy', 2);
+      if (R() < dt * 3) G.fx.embers(d.x, 0.3, d.z, 0.3, 1, r === 3 ? 'fire' : 'holy', 2);
     }
   }
 }
@@ -837,7 +874,8 @@ export async function boot() {
   G.test = q.has('test');
   G.audio = new Audio();
   Object.assign(G.audio, { vol: data.set.vol, mus: data.set.mus });
-  G.gfx = new Gfx(document.getElementById('view'), q.get('q') || data.set.quality);
+  G.gfx = new Gfx(document.getElementById('view'), q.get('q') || data.set.quality, q.get('px') || data.set.pixels);
+  G.gfx.glow = data.set.glow;
   G.gfx.shakeOn = data.set.shake;
   G.fx = new Fx(G.gfx.scene);
   G.rigs = new Rigs(G.gfx.scene);

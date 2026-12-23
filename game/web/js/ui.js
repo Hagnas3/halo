@@ -1,9 +1,9 @@
 import { G, R, clamp, damp, dist, el, esc, fmt } from './util.js';
-import { CLASSES, CRAFT, RARITY, SLOTS, ZONES, newChar, pointsFor, salvage, sheet, statLine, xpFor, MAX_LEVEL } from './data.js';
+import { CLASSES, CRAFT, RARITY, SLOTS, ZONES, newChar, pointsFor, salvage, statLine, xpFor, MAX_LEVEL } from './data.js';
 import { SKILLS } from './skills.js';
 import { BIOMES } from './world.js';
 import { TreeUI } from './treeui.js';
-import { icon } from './icons.js';
+import { band, bowl, emptyIcon, flask, frames, icon, itemIcon } from './sprites.js';
 import { Save, blank } from './save.js';
 import { BAG, SLOT_KEYS, fullscreen } from './game.js';
 
@@ -22,6 +22,8 @@ export const drift = (t, cls = '') =>
     .split(' ')
     .map((w) => `<span class="w">${[...w].map((c) => `<i>${esc(c)}</i>`).join('')}</span>`)
     .join(' ')}</span>`;
+/** A row of runes under a heading. */
+const rune = (seed, n = 24) => `<img class="band" alt="" src="${band(seed, n, '#a08548')}">`;
 const stagger = (e) =>
   e.querySelectorAll('.drift').forEach((d) =>
     d.querySelectorAll('i').forEach((i, n, l) => {
@@ -31,6 +33,7 @@ const stagger = (e) =>
 
 export class UI {
   constructor() {
+    frames();
     this.root = $('#ui');
     this.ov = $('#over');
     this.g = this.ov.getContext('2d');
@@ -73,7 +76,7 @@ export class UI {
     const l = Save.data.chars;
     if (!l.length) return this.welcome();
     const e = this.layer(
-        `<div class="title"><h1>${drift('Gravelight')}</h1><p class="sub">Choose who carries the lantern</p><div class="chars"></div><div class="row"><button class="btn" data-new>New character</button><button class="btn quiet" data-set>Settings</button></div></div>`,
+        `<div class="title"><h1>${drift('Gravelight')}</h1>${rune(3, 16)}<p class="sub">Choose who carries the lantern</p><div class="chars"></div><div class="row"><button class="btn" data-new>New character</button><button class="btn quiet" data-set>Settings</button></div></div>`,
       ),
       box = $('.chars', e);
     [...l]
@@ -82,7 +85,7 @@ export class UI {
         const b = el(
           'div',
           'char',
-          `<button class="go" style="--hue:${CLASSES[c.cls].hue}">${icon(CLASSES[c.cls].basic)}<span><b>${esc(c.name)}</b><small>Level ${c.lvl} ${CLASSES[c.cls].name}, ${c.beacons.length} of 5 beacons</small></span></button><button class="x" title="Delete" aria-label="Delete ${esc(c.name)}">&times;</button>`,
+          `<button class="go" style="--hue:${CLASSES[c.cls].hue}">${icon(CLASSES[c.cls].basic, CLASSES[c.cls].hue)}<span><b>${esc(c.name)}</b><small>Level ${c.lvl} ${CLASSES[c.cls].name}, ${c.beacons.length} of 5 beacons</small></span></button><button class="x" title="Delete" aria-label="Delete ${esc(c.name)}">&times;</button>`,
         );
         $('.go', b).onclick = () => {
           G.audio.start();
@@ -111,7 +114,7 @@ export class UI {
   }
   welcome() {
     const e = this.layer(
-      `<div class="title"><h1>${drift('Gravelight')}</h1><p class="sub">The sun went out. You still have a lantern.</p><div class="row"><button class="btn main" data-new>Begin</button><button class="btn quiet" data-set>Settings</button></div></div>`,
+      `<div class="title"><h1>${drift('Gravelight')}</h1>${rune(3, 16)}<p class="sub">The sun went out. You still have a lantern.</p><div class="row"><button class="btn main" data-new>Begin</button><button class="btn quiet" data-set>Settings</button></div></div>`,
     );
     $('[data-new]', e).onclick = () => {
       G.audio.start();
@@ -122,9 +125,10 @@ export class UI {
   create() {
     let cls = 'warden';
     const e = this.layer(
-      `<div class="create"><h2>${drift('Who carries the lantern?')}</h2><div class="classes">${Object.entries(CLASSES)
+      `<div class="create"><h2>${drift('Who carries the lantern?')}</h2>${rune(5, 30)}<div class="classes">${Object.entries(CLASSES)
         .map(
-          ([k, c]) => `<button class="cls" data-c="${k}" style="--hue:${c.hue}">${icon(c.basic)}<b>${c.name}</b><small>${c.trait}</small></button>`,
+          ([k, c]) =>
+            `<button class="cls" data-c="${k}" style="--hue:${c.hue}">${icon(c.basic, c.hue)}<b>${c.name}</b><small>${c.trait}</small></button>`,
         )
         .join(
           '',
@@ -143,7 +147,7 @@ export class UI {
       G.ui.model = k;
       e.querySelectorAll('.cls').forEach((b) => b.classList.toggle('on', b.dataset.c === k));
       about.style.setProperty('--hue', CLASSES[k].hue);
-      about.innerHTML = `<p>${drift(CLASSES[k].blurb, 'quick')}</p><div class="skills">${WINGS[k].map((s) => `<span data-s="${s}">${icon(s)}<small>${SKILLS[s].name}</small></span>`).join('')}</div>`;
+      about.innerHTML = `<p>${drift(CLASSES[k].blurb, 'quick')}</p><div class="skills">${WINGS[k].map((s) => `<span data-s="${s}">${icon(s, CLASSES[k].hue)}<small>${SKILLS[s].name}</small></span>`).join('')}</div>`;
       stagger(about);
       about.querySelectorAll('[data-s]').forEach((s) => this.tipOn(s, () => this.skillText(s.dataset.s, true)));
       G.audio.ui(1);
@@ -184,7 +188,7 @@ export class UI {
     this.cells = [];
     SLOT_KEYS.forEach((k, i) => {
       const id = G.player.skill(i),
-        e = el('button', 'slot' + (id ? '' : ' empty'), `${id ? icon(id) : ''}<span class="cd"></span><kbd>${k}</kbd>`);
+        e = el('button', 'slot' + (id ? '' : ' empty'), `${id ? icon(id, TYPE[SKILLS[id].type][1]) : ''}<span class="cd"></span><kbd>${k}</kbd>`);
       e.style.setProperty('--hue', id ? TYPE[SKILLS[id].type][1] : '#555');
       e.onclick = () => this.assign(i, e);
       if (id) this.tipOn(e, () => this.skillText(id, true));
@@ -213,7 +217,7 @@ export class UI {
       p = (this.pop = el('div', 'pop', ''));
     for (const id of ids) {
       const s = id === 'basic' ? CLASSES[c.cls].basic : id,
-        b = el('button', 'slot' + (c.slots[i] === id ? ' on' : ''), icon(s));
+        b = el('button', 'slot' + (c.slots[i] === id ? ' on' : ''), icon(s, TYPE[SKILLS[s].type][1]));
       b.style.setProperty('--hue', TYPE[SKILLS[s].type][1]);
       this.tipOn(b, () => this.skillText(s, true));
       b.onclick = () => {
@@ -341,7 +345,7 @@ export class UI {
     this.bar();
   }
   got(it) {
-    const e = el('div', 'got', `${icon(it.slot)}<span>${esc(it.name)}</span>`);
+    const e = el('div', 'got', `${itemIcon(it)}<span>${esc(it.name)}</span>`);
     e.style.setProperty('--hue', RARITY[it.rar].c);
     const l = $('#gets');
     l.append(e);
@@ -417,6 +421,7 @@ export class UI {
     this.close();
     this.panel = k;
     this.hudEl.classList.add('back');
+    $('#call').classList.remove('on');
     G.audio.start();
     G.audio.ui(0);
     ({
@@ -441,7 +446,7 @@ export class UI {
   itemText(it, cmp) {
     const c = G.player.ch,
       cur = cmp && c.eq[it.slot];
-    let h = `<h4 style="color:${RARITY[it.rar].c}">${esc(it.name)}</h4><p class="kind">${RARITY[it.rar].n} ${esc(it.base)}, level ${it.il}</p>`;
+    let h = `<div class="itemhead">${itemIcon(it)}<div><h4 style="color:${RARITY[it.rar].c}">${esc(it.name)}</h4><p class="kind">${RARITY[it.rar].n} ${esc(it.base)}, level ${it.il}</p></div></div>`;
     if (it.dmg) h += `<p class="mod"><b>${it.dmg}</b> weapon damage</p>`;
     if (it.cls && it.cls !== c.cls) h += `<p class="bad">Only for the ${CLASSES[it.cls].name}</p>`;
     if (it.imp) h += `<p class="mod">${statLine(...it.imp)}</p>`;
@@ -453,20 +458,28 @@ export class UI {
       h += `<p class="rule">${u}</p>`;
     }
     if (cur && cur !== it && (!it.cls || it.cls === c.cls)) {
-      const a = sheet(c),
-        b = sheet({ ...c, eq: { ...c.eq, [it.slot]: it } }),
-        rows = [
-          ['Hit damage', a.weapon * (1 + a.s.dmg / 100) * a.more, b.weapon * (1 + b.s.dmg / 100) * b.more],
-          ['Life', a.life, b.life],
-          ['Ward', a.ward, b.ward],
-          ['Armour', a.armour, b.armour],
-          ['Critical chance', a.crit, b.crit],
-          ['Move speed', a.move * 10, b.move * 10],
-        ]
-          .map(([n, x, y]) => [n, y - x, x])
-          .filter(([, d]) => Math.abs(d) > 0.05);
-      if (rows.length)
-        h += `<div class="cmp"><p class="dim">If you wear it</p>${rows.map(([n, d]) => `<p class="${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '&minus;'}${Math.abs(d) < 10 ? Math.abs(d).toFixed(1) : Math.round(Math.abs(d))} ${n}</p>`).join('')}</div>`;
+      // Everything on either of the two, so that what you would lose is listed as well.
+      const all = (i) => {
+          const o = { ...i.mods };
+          if (i.imp) o[i.imp[0]] = (o[i.imp[0]] || 0) + i.imp[1];
+          return o;
+        },
+        a = all(cur),
+        b = all(it),
+        line = (d, t) => [d > 0, `<p class="${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '&minus;'}${t.replace(/^\+/, '')}</p>`],
+        rows = [],
+        w = (it.dmg || 0) - (cur.dmg || 0);
+      if (w) rows.push(line(w, `${Math.abs(w)} weapon damage`));
+      for (const k in { ...b, ...a }) {
+        const d = Math.round(((b[k] || 0) - (a[k] || 0)) * 10) / 10;
+        if (d) rows.push(line(d, statLine(k, Math.abs(d))));
+      }
+      if (it.f !== cur.f) {
+        if (it.f) rows.push([true, `<p class="good">Gains: ${this.uniq(it)}</p>`]);
+        if (cur.f) rows.push([false, `<p class="bad">Loses: ${this.uniq(cur)}</p>`]);
+      }
+      rows.sort((x, y) => y[0] - x[0]);
+      h += `<div class="cmp"><p class="dim">If you wear it instead of ${esc(cur.name)}</p>${rows.map((x) => x[1]).join('') || '<p>Nothing changes</p>'}</div>`;
     }
     return h;
   }
@@ -476,7 +489,7 @@ export class UI {
   bag(smith) {
     const c = G.player.ch,
       e = this.layer(
-        `<div class="panel wide"><header><h2>${smith ? 'Orla, the smith' : 'Gear'}</h2><p class="dim em"></p></header><div class="cols"><section><div class="worn"></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how">${smith ? 'Click an item to work on it.' : 'Click to wear. Right-click to salvage for embers.'}</p></section>${smith ? '<section class="forge"></section>' : ''}</div></div>`,
+        `<div class="panel wide${smith ? ' forging' : ''}"><header><h2>${smith ? 'Orla, the smith' : 'Gear'}</h2><p class="dim em"></p></header>${rune(9, 50)}<div class="cols"><section><div class="worn"></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how">${smith ? 'Click an item to work on it.' : 'Click to wear. Right-click to salvage for embers.'}</p></section>${smith ? '<section class="forge"></section>' : ''}</div></div>`,
       );
     this.x($('.panel', e));
     let sel = null;
@@ -484,7 +497,7 @@ export class UI {
       const b = el(
         'button',
         'cell' + (it ? '' : ' empty') + (it?.fresh ? ' fresh' : '') + (it && it === sel ? ' on' : '') + (it?.cls && it.cls !== c.cls ? ' off' : ''),
-        icon(it?.slot || slot || ''),
+        it ? itemIcon(it) : slot ? emptyIcon(slot, c.cls) : '',
       );
       if (it) {
         b.style.setProperty('--hue', RARITY[it.rar].c);
@@ -613,7 +626,7 @@ export class UI {
       open = (i) => i === 0 || c.beacons.includes(ZONES[i - 1].id),
       all = c.beacons.length === 5,
       e = this.layer(
-        `<div class="panel wide"><header><h2>The Waygate</h2><p class="dim">${run ? 'Your last path is still open.' : 'Where will you carry the light?'}</p></header>${run ? `<button class="btn main cont">Continue in ${run.deep ? `the Deep Dark, depth ${run.deep}` : BIOMES[run.id].name}<small>${run.lit.length} of 3 braziers lit</small></button>` : ''}<div class="lands">${ZONES.map(
+        `<div class="panel wide"><header><h2>The Waygate</h2><p class="dim">${run ? 'Your last path is still open.' : 'Where will you carry the light?'}</p></header>${rune(1, 50)}${run ? `<button class="btn main cont">Continue in ${run.deep ? `the Deep Dark, depth ${run.deep}` : BIOMES[run.id].name}<small>${run.lit.length} of 3 braziers lit</small></button>` : ''}<div class="lands">${ZONES.map(
           (z, i) => {
             const m = BIOMES[z.id].mood;
             return `<button class="land" data-i="${i}" ${open(i) ? '' : 'disabled'} style="--a:${m.fog};--b:${m.rim}"><span class="n">${open(i) ? esc(BIOMES[z.id].name) : 'Unknown'}</span><small>${open(i) ? `Levels ${z.lvl} to ${z.top}` : 'Light the beacon before it'}</small><p>${open(i) ? esc(z.text) : ''}</p><span class="flame">${c.beacons.includes(z.id) ? 'Beacon lit' : ''}</span></button>`;
@@ -655,7 +668,7 @@ export class UI {
         'Look up. It is faint, but it is there. Now there is only the Deep Dark, where all of it came from. Nobody has found the bottom.',
       ][n],
       e = this.layer(
-        `<div class="panel talk"><h2>Emric, keeper of the fire</h2><p>${drift(t, 'quick')}</p><div class="row"><button class="btn" data-t>Take back skill points</button><button class="btn quiet" data-x>Leave</button></div></div>`,
+        `<div class="panel talk"><h2>Emric, keeper of the fire</h2>${rune(7)}<p>${drift(t, 'quick')}</p><div class="row"><button class="btn" data-t>Take back skill points</button><button class="btn quiet" data-x>Leave</button></div></div>`,
       );
     $('[data-t]', e).onclick = () => this.open('tree');
     $('[data-x]', e).onclick = () => this.close();
@@ -663,7 +676,7 @@ export class UI {
   menu() {
     const camp = G.world.type === 'camp',
       e = this.layer(
-        `<div class="panel talk"><h2>Paused</h2><div class="stack"><button class="btn main" data-a>Continue</button>${camp ? '' : '<button class="btn" data-c>Return to Lastlight</button>'}<button class="btn" data-s>Settings</button><button class="btn" data-h>Controls</button><button class="btn quiet" data-q>Save and quit to title</button></div></div>`,
+        `<div class="panel talk"><h2>Paused</h2>${rune(9)}<div class="stack"><button class="btn main" data-a>Continue</button>${camp ? '' : '<button class="btn" data-c>Return to Lastlight</button>'}<button class="btn" data-s>Settings</button><button class="btn" data-h>Controls</button><button class="btn quiet" data-q>Save and quit to title</button></div></div>`,
         'dim',
       );
     $('[data-a]', e).onclick = () => this.close();
@@ -680,7 +693,7 @@ export class UI {
     };
     $('[data-h]', e).onclick = () => {
       const k = this.layer(
-        `<div class="panel talk"><h2>Controls</h2><dl class="keys">${[
+        `<div class="panel talk"><h2>Controls</h2>${rune(11)}<dl class="keys">${[
           ['W A S D', 'Move'],
           ['Mouse', 'Aim'],
           ['Left button', 'Basic attack'],
@@ -703,7 +716,7 @@ export class UI {
   settings(back) {
     const s = this.set,
       e = this.layer(
-        `<div class="panel talk"><h2>Settings</h2><div class="opts"><div class="opt"><span>Graphics</span><div class="seg">${['low', 'medium', 'high'].map((q) => `<button data-q="${q}" class="${s.quality === q ? 'on' : ''}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
+        `<div class="panel talk"><h2>Settings</h2>${rune(13)}<div class="opts"><div class="opt"><span>Graphics</span><div class="seg">${['low', 'medium', 'high'].map((q) => `<button data-q="${q}" class="${s.quality === q ? 'on' : ''}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div><div class="opt"><span>Pixels</span><div class="seg">${['off', 'fine', 'coarse'].map((q) => `<button data-p="${q}" class="${s.pixels === q ? 'on' : ''}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div><label class="opt"><span>Light effects</span><input type="range" min="0" max="1.6" step="0.1" value="${s.glow}" data-k="glow"></label><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
         'dim',
       );
     e.querySelectorAll('[data-q]').forEach(
@@ -715,6 +728,15 @@ export class UI {
           Save.store();
         }),
     );
+    e.querySelectorAll('[data-p]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          s.pixels = G.gfx.pixels = b.dataset.p;
+          e.querySelectorAll('[data-p]').forEach((x) => x.classList.toggle('on', x === b));
+          G.gfx.resize();
+          Save.store();
+        }),
+    );
     e.querySelectorAll('[data-k]').forEach(
       (i) =>
         (i.oninput = () => {
@@ -723,6 +745,7 @@ export class UI {
           G.audio.mus = s.mus;
           G.audio.level();
           G.gfx.shakeOn = s.shake;
+          G.gfx.glow = s.glow;
           if (i.dataset.k === 'shake') G.gfx.shake(0.4);
         }),
     );
@@ -773,13 +796,13 @@ export class UI {
         g.fillRect(s.x - w / 2, s.y + h + 2, w * clamp(f.stunK), 1.5);
       }
       if (f.elite === 2) {
-        g.font = '600 17px Grenze';
+        g.font = '20px Jersey';
         g.fillStyle = '#ffd890';
         g.strokeStyle = '#000c';
         g.lineWidth = 3;
         g.strokeText(f.title, s.x, s.y - 25);
         g.fillText(f.title, s.x, s.y - 25);
-        g.font = '14px Grenze';
+        g.font = '17px Jersey';
         const t = f.traits.map((x) => x.name).join(', ');
         g.strokeText(t, s.x, s.y - 11);
         g.fillStyle = '#d8c8a8';
@@ -795,22 +818,22 @@ export class UI {
         g.fillRect(s.x - 16, s.y + 1, 32 * clamp(m.hp / m.max), 2);
       }
     const used = [];
-    g.font = '15px Grenze';
+    g.font = '18px Jersey';
     for (const d of G.drops) {
       if (!d.item || d.t < 0.4 || dist(d, p) > 17) continue;
       const s = G.gfx.toScreen(d.x, 0.9, d.z);
       if (!s.on) continue;
-      const w = g.measureText(d.item.name).width + 14;
-      let y = s.y;
-      for (const u of used) if (Math.abs(u.x - s.x) < (u.w + w) / 2 && Math.abs(u.y - y) < 21) y = u.y - 21;
+      const w = g.measureText(d.item.name).width + 14,
+        hit = (y) => used.some((u) => Math.abs(u.x - s.x) < (u.w + w) / 2 + 2 && Math.abs(u.y - y) < 23),
+        // Above its item, or in the next free place around it.
+        y = [0, 74, -24, 98, -48, 122, -72].map((o) => s.y - 34 + o).find((v) => !hit(v)) ?? s.y - 34;
       used.push({ x: s.x, y, w });
-      g.fillStyle = '#07080bd0';
-      g.fillRect(s.x - w / 2, y - 10, w, 20);
+      g.fillStyle = '#0a0809d8';
+      g.fillRect(Math.round(s.x - w / 2), Math.round(y - 11), Math.round(w), 22);
       g.fillStyle = RARITY[d.item.rar].c;
       if (d.item.rar > 1) {
-        g.strokeStyle = g.fillStyle;
-        g.lineWidth = 1;
-        g.strokeRect(s.x - w / 2, y - 10, w, 20);
+        g.fillRect(Math.round(s.x - w / 2), Math.round(y - 11), Math.round(w), 2);
+        g.fillRect(Math.round(s.x - w / 2), Math.round(y + 9), Math.round(w), 2);
       }
       g.fillText(d.item.name, s.x, y + 0.5);
     }
@@ -825,7 +848,7 @@ export class UI {
         u = f.a / f.life,
         pop = f.k ? 1 + (f.crit ? 0.9 : 0.35) * Math.max(0, 1 - f.a * 9) : 1;
       g.globalAlpha = clamp((1 - u) * 2.4);
-      g.font = `600 ${Math.round(f.s * pop)}px Grenze`;
+      g.font = `${Math.round(f.s * pop * 1.2)}px Jersey`;
       g.lineWidth = 3.5;
       g.strokeStyle = '#000b';
       const x = s.x + f.dx * Math.sqrt(u),
@@ -839,13 +862,13 @@ export class UI {
     if (sp && !p.dead) {
       const s = G.gfx.toScreen(sp.x, 3.1, sp.z),
         key = G.world.type === 'camp' ? 'G or click' : 'G';
-      g.font = '600 21px Grenze';
+      g.font = '26px Jersey';
       g.lineWidth = 4;
       g.strokeStyle = '#000c';
       g.strokeText(sp.name, s.x, s.y - 24);
       g.fillStyle = '#f1e6cc';
       g.fillText(sp.name, s.x, s.y - 24);
-      g.font = '16px Grenze';
+      g.font = '20px Jersey';
       const t = `${key}: ${sp.key}`;
       g.strokeText(t, s.x, s.y - 2);
       g.fillStyle = '#ffb65c';
@@ -902,81 +925,67 @@ export class UI {
   }
   orbs(g, dt, p) {
     const s = p.sheet,
-      y = innerHeight - 84,
-      r = 62;
+      y = innerHeight - 96;
     this.life = damp(this.life, p.hp / s.life, 9, dt);
     this.mana = damp(this.mana, p.mana / s.mana, 9, dt);
     this.wt = (this.wt || 0) + dt;
-    const orb = (x, k, a, b, text, w) => {
-      g.save();
-      g.beginPath();
-      g.arc(x, y, r, 0, 7);
-      g.fillStyle = '#07080bd8';
-      g.fill();
-      g.clip();
-      const top = y + r - 2 * r * clamp(k),
-        q = g.createLinearGradient(0, y - r, 0, y + r);
-      q.addColorStop(0, a);
-      q.addColorStop(1, b);
-      for (const [o, al] of [
-        [0, 0.5],
-        [1.7, 1],
-      ]) {
-        g.globalAlpha = al;
-        g.fillStyle = q;
-        g.beginPath();
-        g.moveTo(x - r, y + r);
-        for (let i = -r; i <= r; i += 6) g.lineTo(x + i, top + Math.sin(i * 0.07 + this.wt * 2.2 + o) * 3.2 * Math.min(1, k * 5) + (al < 1 ? -3 : 0));
-        g.lineTo(x + r, y + r);
-        g.fill();
+    const B = (this.bowls ||= [0, 1].map(() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 54;
+      return c;
+    }));
+    g.imageSmoothingEnabled = false;
+    const orb = (n, x, k, c, text, w) => {
+      const q = B[n].getContext('2d'),
+        top = 49 - 45 * clamp(k);
+      q.clearRect(0, 0, 54, 54);
+      for (let i = 4; i < 50; i++) {
+        const u = i - 26.5,
+          h = Math.sqrt(Math.max(0, 23 * 23 - u * u)),
+          y0 = Math.round(26.5 - h),
+          y1 = Math.round(27.5 + h),
+          l = Math.max(y0, Math.round(top + Math.sin(i * 0.28 + this.wt * 2.2) * 1.4 * Math.min(1, k * 5))),
+          low = Math.round(26 + h * 0.6);
+        q.fillStyle = '#0c0a0b';
+        q.fillRect(i, y0, 1, y1 - y0);
+        if (l >= y1) continue;
+        // Flat tones and a bright brim, as if painted.
+        q.fillStyle = c[1];
+        q.fillRect(i, l, 1, y1 - l);
+        q.fillStyle = c[2];
+        q.fillRect(i, Math.max(l, low), 1, y1 - Math.max(l, low));
+        q.fillStyle = c[0];
+        q.fillRect(i, l, 1, 1);
+        if (i > 11 && i < 21 && l < y0 + 6) q.fillRect(i, y0 + 5, 1, 2);
       }
-      g.globalAlpha = 1;
-      const h = g.createRadialGradient(x - 20, y - 26, 2, x, y, r);
-      h.addColorStop(0, '#ffffff42');
-      h.addColorStop(0.45, '#ffffff00');
-      h.addColorStop(1, '#0000008c');
-      g.fillStyle = h;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
-      g.restore();
-      g.lineWidth = 2;
-      g.strokeStyle = '#8d7a56';
-      g.beginPath();
-      g.arc(x, y, r + 1, 0, 7);
-      g.stroke();
-      if (w > 0) {
-        g.lineWidth = 5;
-        g.strokeStyle = '#bfe4ff';
-        g.beginPath();
-        g.arc(x, y, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(w));
-        g.stroke();
+      q.drawImage(bowl(), 0, 0);
+      q.fillStyle = '#ffe9a0';
+      for (let i = 0; i < 40 * clamp(w); i++) {
+        const a = -Math.PI / 2 + (i / 40) * Math.PI * 2;
+        q.fillRect(Math.round(26 + Math.cos(a) * 25), Math.round(26 + Math.sin(a) * 25), 2, 2);
       }
-      g.font = '600 18px Grenze';
+      g.drawImage(B[n], x - 81, y - 81, 162, 162);
+      g.font = '28px Jersey';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.lineWidth = 3;
-      g.strokeStyle = '#000a';
+      g.lineWidth = 5;
+      g.strokeStyle = '#0a0809';
       g.strokeText(text, x, y);
       g.fillStyle = '#fff6e6';
       g.fillText(text, x, y);
     };
-    orb(88, this.life, '#e0453a', '#5c0d10', fmt(p.hp), s.ward ? p.ward / s.ward : 0);
-    orb(innerWidth - 88, this.mana, '#4a86ff', '#101c66', fmt(p.mana), 0);
+    orb(0, 100, this.life, ['#ff9a84', '#c83a30', '#7c1a1c'], fmt(p.hp), s.ward ? p.ward / s.ward : 0);
+    orb(1, innerWidth - 100, this.mana, ['#a0c4ff', '#3a68d0', '#1c2f86'], fmt(p.mana), 0);
     const fl = (x, n, c, k) => {
-      for (let i = 0; i < 3; i++) {
-        g.beginPath();
-        g.arc(x + (i - 1) * 17, innerHeight - 164, 6, 0, 7);
-        g.fillStyle = i < n ? c : '#07080bc0';
-        g.fill();
-        g.lineWidth = 1.5;
-        g.strokeStyle = '#8d7a56';
-        g.stroke();
-      }
-      g.font = '14px Grenze';
-      g.fillStyle = '#c9bd9f';
-      g.fillText(k, x, innerHeight - 183);
+      for (let i = 0; i < 3; i++) g.drawImage(flask(c, i < n), x + (i - 1) * 32 - 15, y - 126, 30, 39);
+      g.font = '20px Jersey';
+      g.lineWidth = 4;
+      g.strokeText(k, x, y - 138);
+      g.fillStyle = '#e0d4b6';
+      g.fillText(k, x, y - 138);
     };
-    fl(88, p.flasks[0], '#e0453a', '1');
-    fl(innerWidth - 88, p.flasks[1], '#4a86ff', '2');
+    fl(100, p.flasks[0], '#d8443a', '1');
+    fl(innerWidth - 100, p.flasks[1], '#4478e0', '2');
   }
   /** Points to the next goal when it is off the screen. */
   arrow(g, p) {
@@ -1012,12 +1021,12 @@ export class UI {
     const c = this.mini,
       big = this.big,
       S = big ? 560 : 190;
-    if (c.width !== S * this.d) c.width = c.height = S * this.d;
+    if (c.width !== S / 2) c.width = c.height = S / 2;
     const g = c.getContext('2d'),
       w = G.world,
       k = big ? 3.4 : 2.7,
       y = G.gfx.yaw;
-    g.setTransform(this.d, 0, 0, this.d, 0, 0);
+    g.setTransform(0.5, 0, 0, 0.5, 0, 0);
     g.clearRect(0, 0, S, S);
     g.save();
     g.beginPath();
@@ -1052,8 +1061,8 @@ export class UI {
     if (w.type === 'camp') for (const s of G.game.spots) dot(s.x, s.z, 4, '#ffb65c');
     dot(p.x, p.z, 4, '#ffffff');
     g.restore();
-    g.strokeStyle = '#8d7a5690';
-    g.lineWidth = 1.5;
+    g.strokeStyle = '#8d7443';
+    g.lineWidth = 5;
     g.beginPath();
     g.arc(S / 2, S / 2, S / 2 - 2, 0, 7);
     g.stroke();

@@ -1,9 +1,12 @@
 import { G, clamp, damp, el, esc } from './util.js';
 import { CLASSES, TREE, canTake, connected, pointsFor, statLine } from './data.js';
 import { SKILLS } from './skills.js';
-import { drawIcon } from './icons.js';
+import { RUNES, runeAt, runeCanvas, stone } from './sprites.js';
 
-const SIZE = { small: 11, big: 20, key: 26, skill: 29, mut: 17, start: 34 };
+const SIZE = { small: 15, big: 24, key: 28, skill: 33, mut: 18, start: 39 },
+  STEPS = [0.3, 0.5, 0.75, 1, 1.5, 2],
+  /** One drawn pixel covers this many of the page's. */
+  PX = 2;
 export const refundCost = (ch) => 4 + ch.lvl * 2;
 
 /** The skill tree: drag to move, wheel to zoom, click to learn. */
@@ -18,15 +21,18 @@ export class TreeUI {
     this.zt = 1;
     this.t = 0;
     this.cv = el('canvas', 'treecv');
+    this.tx = el('canvas', 'treewords');
     this.tip = el('div', 'tip treetip');
     this.head = el('div', 'treehead');
-    root.append(this.cv, this.head, this.tip);
+    root.append(this.cv, this.tx, this.head, this.tip);
     this.mouse = { x: -1, y: -1 };
     this.flash = new Map();
     const fit = () => {
       const d = Math.min(devicePixelRatio || 1, 2);
-      this.cv.width = innerWidth * d;
-      this.cv.height = innerHeight * d;
+      this.cv.width = Math.ceil(innerWidth / PX);
+      this.cv.height = Math.ceil(innerHeight / PX);
+      this.tx.width = innerWidth * d;
+      this.tx.height = innerHeight * d;
       this.d = d;
     };
     fit();
@@ -58,7 +64,8 @@ export class TreeUI {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.zt = clamp(this.zt * (e.deltaY < 0 ? 1.15 : 0.87), 0.26, 1.7);
+        const i = STEPS.indexOf(this.zt);
+        this.zt = STEPS[clamp(i + (e.deltaY < 0 ? 1 : -1), 0, STEPS.length - 1)];
       },
       { passive: false },
     );
@@ -71,7 +78,7 @@ export class TreeUI {
     return pointsFor(this.ch) - (this.ch.nodes.length - 1);
   }
   words() {
-    this.head.innerHTML = `<h2>Skill tree</h2><p><b>${this.left}</b> ${this.left === 1 ? 'point' : 'points'} to spend</p><p class="dim">${G.world.type === 'camp' ? `Right-click a node to take it back for ${refundCost(this.ch)} embers. You have ${this.ch.embers}.` : 'Drag to look around. In Lastlight you can take nodes back.'}</p>`;
+    this.head.innerHTML = `<h2>Runes of the World Tree</h2><p><b>${this.left}</b> ${this.left === 1 ? 'point' : 'points'} to spend</p><p class="dim">${G.world.type === 'camp' ? `Right-click a node to take it back for ${refundCost(this.ch)} embers. You have ${this.ch.embers}.` : 'Drag to look around. In Lastlight you can take nodes back.'}</p>`;
   }
   at() {
     const x = (this.mouse.x - innerWidth / 2) / this.z + this.cx,
@@ -129,14 +136,16 @@ export class TreeUI {
     let h = '';
     if (n.kind === 'skill') h = this.ui.skillText(n.skill);
     else {
-      const label = { small: 'Path', big: 'Notable', key: 'Rule', mut: `Changes ${n.of ? SKILLS[n.of].name : ''}`, start: 'Start' }[n.kind];
-      h = `<h4>${esc(
-        n.name ||
-          Object.keys(n.mods)
-            .map((k) => statLine(k, n.mods[k]))
-            .join(', '),
-      )}</h4><p class="kind">${label}</p>${
-        n.name
+      const label = {
+        small: '',
+        big: 'Bound runes',
+        key: 'Oath, changes the rules',
+        mut: `Changes ${n.of ? SKILLS[n.of].name : ''}`,
+        start: 'Start',
+      }[n.kind];
+      const one = n.kind === 'small' && RUNES[n.rune][0];
+      h = `<h4>${esc(one ? n.rune[0].toUpperCase() + n.rune.slice(1) : n.name)}</h4><p class="kind">${one ? `Rune of ${one}` : label}</p>${
+        n.mods
           ? Object.entries(n.mods || {})
               .map(([k, v]) => `<p class="mod">${statLine(k, v)}</p>`)
               .join('')
@@ -198,115 +207,139 @@ export class TreeUI {
   }
   frame(dt) {
     this.t += dt;
-    this.z = damp(this.z, this.zt, 7, dt);
+    this.z = damp(this.z, this.zt, 9, dt);
+    if (Math.abs(this.z - this.zt) < 0.004) this.z = this.zt;
     const g = this.cv.getContext('2d'),
-      d = this.d,
+      w = this.tx.getContext('2d'),
+      z = this.z,
+      k = z / PX,
       has = new Set(this.ch.nodes),
-      way = new Set(this.way || []);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#07080b';
-    g.fillRect(0, 0, this.cv.width, this.cv.height);
-    g.setTransform(d * this.z, 0, 0, d * this.z, (innerWidth / 2 - this.cx * this.z) * d, (innerHeight / 2 - this.cy * this.z) * d);
+      way = new Set(this.way || []),
+      W = this.cv.width,
+      H = this.cv.height,
+      // Whole pixels, so that nothing trembles while you drag.
+      ox = Math.round(W / 2 - this.cx * k),
+      oy = Math.round(H / 2 - this.cy * k),
+      X = (x) => ox + x * k,
+      Y = (y) => oy + y * k,
+      put = (c, x, y, s = 1) => {
+        const a = c.width * z * s,
+          b = c.height * z * s;
+        if (x < -a || y < -b || x > W + a || y > H + b) return;
+        g.drawImage(c, Math.round(x - a / 2), Math.round(y - b / 2), Math.round(a), Math.round(b));
+      };
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = '#0a0908';
+    g.fillRect(0, 0, W, H);
     for (const c in CLASSES) {
       const s = TREE[c + '.S'],
-        k = 8.5,
-        x = s.x * k,
-        y = s.y * k,
-        q = g.createRadialGradient(x, y, 0, x, y, 640);
-      q.addColorStop(0, CLASSES[c].hue + (c === this.ch.cls ? '30' : '16'));
-      q.addColorStop(1, CLASSES[c].hue + '00');
-      g.fillStyle = q;
-      g.fillRect(x - 640, y - 640, 1280, 1280);
+        x = X(s.x * 8.5),
+        y = Y(s.y * 8.5),
+        q = 640 * k,
+        l = g.createRadialGradient(x, y, 0, x, y, q);
+      l.addColorStop(0, CLASSES[c].hue + (c === this.ch.cls ? '22' : '10'));
+      l.addColorStop(1, CLASSES[c].hue + '00');
+      g.fillStyle = l;
+      g.fillRect(x - q, y - q, q * 2, q * 2);
     }
-    g.lineCap = 'round';
+    // Three rings of runes, cut into the dark behind the stones.
+    for (const [rad, n, c, spin] of [
+      [250, 24, '#2c261f', 0.006],
+      [655, 48, '#241f1a', -0.004],
+      [1215, 72, '#3a3126', 0.003],
+    ])
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + this.t * spin;
+        put(runeCanvas(runeAt(i * 5 + n), c), X(Math.cos(a) * rad), Y(Math.sin(a) * rad), 1.4);
+      }
     for (const n of Object.values(TREE))
       for (const l of n.link) {
         if (l < n.id) continue;
         const m = TREE[l],
           on = has.has(n.id) && has.has(l),
-          w = (way.has(n.id) && (way.has(l) || has.has(l))) || (way.has(l) && has.has(n.id));
-        g.beginPath();
-        g.moveTo(n.x, n.y);
-        const far = Math.hypot(m.x - n.x, m.y - n.y),
+          near = (way.has(n.id) && (way.has(l) || has.has(l))) || (way.has(l) && has.has(n.id)),
+          far = Math.hypot(m.x - n.x, m.y - n.y),
           mx = (n.x + m.x) / 2,
           my = (n.y + m.y) / 2,
           r = Math.hypot(mx, my) || 1,
           o = far > 120 ? 0 : far * 0.09;
-        g.quadraticCurveTo(mx + (mx / r) * o, my + (my / r) * o, m.x, m.y);
-        g.strokeStyle = on ? CLASSES[n.cls].hue : w ? '#f1e6cc' : '#2b2f38';
-        g.lineWidth = on ? 4 : w ? 3 : 2;
-        g.globalAlpha = on ? 0.95 : 1;
-        if (on) {
-          g.shadowColor = CLASSES[n.cls].hue;
-          g.shadowBlur = 10;
+        // A root of the tree: dark outside, lit inside once you own both ends.
+        for (const [c, t] of [
+          ['#050404', 6],
+          [on ? CLASSES[n.cls].hue : near ? '#e8dcc0' : '#4a3d30', 2.6],
+        ]) {
+          g.beginPath();
+          g.moveTo(X(n.x), Y(n.y));
+          g.quadraticCurveTo(X(mx + (mx / r) * o), Y(my + (my / r) * o), X(m.x), Y(m.y));
+          g.strokeStyle = c;
+          g.lineWidth = Math.max(1, t * z);
+          g.stroke();
         }
-        g.stroke();
-        g.shadowBlur = 0;
       }
-    g.globalAlpha = 1;
+    w.setTransform(this.d, 0, 0, this.d, 0, 0);
+    w.clearRect(0, 0, innerWidth, innerHeight);
+    w.textAlign = 'center';
+    w.lineJoin = 'round';
+    const names = [];
     for (const n of Object.values(TREE)) {
       const own = has.has(n.id),
         can = !own && n.link.some((l) => has.has(l)),
         hot = this.hot === n,
-        hue = CLASSES[n.cls].hue;
-      let r = SIZE[n.kind] * (hot ? 1.13 : 1);
-      const f = this.flash.get(n.id);
+        hue = CLASSES[n.cls].hue,
+        x = X(n.x),
+        y = Y(n.y),
+        r = SIZE[n.kind],
+        f = this.flash.get(n.id);
       if (f) {
         this.flash.set(n.id, Math.max(0, f - dt * 1.3));
         g.globalAlpha = f;
         g.strokeStyle = hue;
-        g.lineWidth = 3;
+        g.lineWidth = 2;
         g.beginPath();
-        g.arc(n.x, n.y, r + (1 - f) * 60, 0, 7);
+        g.arc(x, y, (r + (1 - f) * 60) * k, 0, 7);
         g.stroke();
         g.globalAlpha = 1;
       }
-      g.beginPath();
-      if (n.kind === 'big' || n.kind === 'mut') {
-        const k = n.kind === 'big' ? 4 : 3;
-        for (let i = 0; i < k * 2; i++) {
-          const a = (i / k) * Math.PI - Math.PI / 2,
-            q = i % 2 ? r * (k === 4 ? 0.8 : 0.62) : r * 1.12;
-          g[i ? 'lineTo' : 'moveTo'](n.x + Math.cos(a) * q, n.y + Math.sin(a) * q);
-        }
-        g.closePath();
-      } else if (n.kind === 'key') {
-        for (let i = 0; i < 6; i++) g[i ? 'lineTo' : 'moveTo'](n.x + Math.cos((i * Math.PI) / 3) * r, n.y + Math.sin((i * Math.PI) / 3) * r);
-        g.closePath();
-      } else g.arc(n.x, n.y, r, 0, 7);
-      g.fillStyle = own ? (n.kind === 'small' ? hue : '#1d1812') : '#12151a';
-      if (own) {
-        g.shadowColor = hue;
-        g.shadowBlur = n.kind === 'small' ? 9 : 22;
-      }
-      g.fill();
-      g.shadowBlur = 0;
-      g.lineWidth = n.kind === 'small' ? 2 : 3;
-      g.strokeStyle = own ? hue : way.has(n.id) ? '#f1e6cc' : can ? '#a89a7c' : n.kind === 'small' ? '#3a3f49' : '#565b66';
       if (can && this.left > 0 && !hot) {
-        g.globalAlpha = 0.65 + 0.35 * Math.sin(this.t * 4);
-      }
-      g.stroke();
-      g.globalAlpha = 1;
-      if (n.skill) drawIcon(g, n.skill, n.x, n.y, r * 1.2, own ? hue : '#8b8f99');
-      else if (n.kind === 'start') drawIcon(g, CLASSES[n.cls].basic, n.x, n.y, r * 1.15, hue);
-      else if (n.kind === 'key') {
-        g.fillStyle = own ? hue : '#8b8f99';
+        const q = (r + 5) * k;
+        g.globalAlpha = 0.25 + 0.2 * Math.sin(this.t * 4);
+        g.fillStyle = hue;
         g.beginPath();
-        g.arc(n.x, n.y, 7, 0, 7);
+        g.arc(x, y, q, 0, 7);
         g.fill();
+        g.globalAlpha = 1;
       }
-      if (n.name && n.kind !== 'mut' && this.z > 0.62) {
-        g.font = `${n.kind === 'start' ? 22 : 15}px Grenze`;
-        g.textAlign = 'center';
-        g.fillStyle = own ? '#f1e6cc' : '#8b8f99';
-        g.fillText(n.name, n.x, n.y + r + 20);
-      } else if (n.skill && this.z > 0.5) {
-        g.font = '600 17px Grenze';
-        g.textAlign = 'center';
-        g.fillStyle = own ? '#f1e6cc' : '#b0b3ba';
-        g.fillText(SKILLS[n.skill].name, n.x, n.y + r + 20);
-      }
+      const look = own || way.has(n.id) ? 2 : can ? 1 : 0;
+      put(stone(n.kind, n.skill || (n.kind === 'start' ? CLASSES[n.cls].basic : n.rune), hue, look), x, y - (hot ? 2 : 0));
+      const label = n.skill ? SKILLS[n.skill].name : n.kind === 'mut' || n.kind === 'small' ? '' : n.name;
+      if (!label || z < (n.skill ? 0.5 : 0.75)) continue;
+      const tx = x * PX,
+        ty = y * PX + r * z + 20;
+      if (tx < -120 || ty < -20 || tx > innerWidth + 120 || ty > innerHeight + 20) continue;
+      names.push({
+        label,
+        tx,
+        ty,
+        up: y * PX - r * z - 10,
+        own,
+        first: hot ? 3 : n.kind === 'start' ? 2 : own ? 1 : 0,
+        size: n.kind === 'start' ? 26 : n.skill ? 21 : 19,
+      });
+    }
+    // Names go under their stone, or above it if another name is there already.
+    const used = [];
+    for (const n of names.sort((a, b) => b.first - a.first)) {
+      w.font = `${n.size}px Jersey`;
+      const half = w.measureText(n.label).width / 2 + 5,
+        clear = (y) => !used.some((u) => Math.abs(u.x - n.tx) < u.half + half && Math.abs(u.y - y) < 20),
+        y = [n.ty, n.up].find(clear);
+      if (y === undefined) continue;
+      used.push({ x: n.tx, y, half });
+      w.lineWidth = 5;
+      w.strokeStyle = '#0a0908';
+      w.strokeText(n.label, n.tx, y);
+      w.fillStyle = n.own ? '#f1e6cc' : '#a1988a';
+      w.fillText(n.label, n.tx, y);
     }
   }
 }
