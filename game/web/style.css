@@ -1352,3 +1352,256 @@ input[type='range']::-webkit-slider-thumb {
   overflow: hidden auto;
   grid-auto-rows: max-content;
 }
+
+/* Several players: one card for each, side by side. */
+#crew {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  display: none;
+  justify-content: center;
+  gap: 14px;
+}
+#hud.coop #crew {
+  display: flex;
+}
+#hud.back #crew {
+  opacity: 0;
+}
+#hud.coop #deck {
+  display: none;
+}
+.mate {
+  width: 268px;
+  display: grid;
+  gap: 4px;
+  padding: 2px 6px 4px;
+  border: 9px solid transparent;
+  border-image: var(--btn) 3 fill / 9px;
+  box-shadow: inset 0 3px var(--hue);
+}
+.mate.down {
+  opacity: 0.6;
+}
+.mate .who {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.mate b {
+  color: var(--hue);
+  font-size: 21px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mate small {
+  font-size: 17px;
+  color: #cfc3a6;
+}
+.mate small.new {
+  color: var(--lamp);
+}
+.gauge {
+  position: relative;
+  height: 18px;
+  margin-right: 26px;
+  border: 3px solid #0a0809;
+  background: #2a231d;
+  font-size: 17px;
+  line-height: 11px;
+}
+.gauge i,
+.mate .xp i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+}
+.gauge.life i {
+  background: linear-gradient(#c83a30 60%, #7c1a1c 60%);
+}
+.gauge.mana i {
+  background: linear-gradient(#3a68d0 60%, #1c2f86 60%);
+}
+.gauge span {
+  position: relative;
+  padding-left: 5px;
+  color: #fff6e6;
+  text-shadow:
+    2px 0 #0a0809,
+    -2px 0 #0a0809,
+    0 2px #0a0809,
+    0 -2px #0a0809;
+}
+/* How many flasks are left. */
+.gauge em {
+  position: absolute;
+  right: -29px;
+  top: -3px;
+  width: 23px;
+  height: 18px;
+  line-height: 16px;
+  font-style: normal;
+  text-align: center;
+  color: #fff6e6;
+  background: #7c1a1c;
+}
+.gauge.mana em {
+  background: #1c2f86;
+}
+.set6 {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+}
+.set6 .slot {
+  width: auto;
+  height: 40px;
+  border-width: 3px;
+  border-image-width: 3px;
+}
+.set6 .slot .ico {
+  width: 32px;
+}
+.set6 .slot kbd {
+  font-size: 15px;
+}
+.set6 .slot .cd {
+  font-size: 19px;
+}
+.mate .xp {
+  position: relative;
+  height: 3px;
+  background: #2a231d;
+}
+.mate .xp i {
+  background: var(--lamp);
+}
+/* Whose window it is. */
+.whose {
+  position: fixed;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  padding: 0 14px 2px;
+  font-size: 22px;
+  color: var(--hue);
+  background: #0a0809d8;
+  border-bottom: 3px solid var(--hue);
+  z-index: 4;
+}
+
+/* Joining */
+.panel.lobby {
+  width: 1040px;
+}
+.panel.lobby > .row {
+  justify-content: center;
+  margin-top: 20px;
+}
+.seats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+.seat {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  min-height: 236px;
+  padding: 12px 8px;
+  text-align: center;
+  border: 6px solid transparent;
+  border-image: var(--cell) 3 fill / 6px;
+  box-shadow: inset 0 4px var(--hue);
+}
+.seat .ico {
+  width: 78px;
+}
+.seat b {
+  font-size: 23px;
+  font-weight: 400;
+  color: var(--hue);
+}
+.seat small {
+  font-size: 18px;
+}
+.seat p {
+  font-size: 18px;
+}
+
+.seat .btn {
+  white-space: nowrap;
+}
+.seat .row {
+  margin-top: auto;
+  gap: 4px;
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+.seat.free {
+  box-shadow: none;
+  opacity: 0.75;
+}
+.seat.free b {
+  margin-top: 62px;
+}
+.seat.picks {
+  border-image-source: var(--btn-hot);
+}
+
+/* A controller in the hands: no mouse arrow, and a clear mark on what is chosen. */
+body.pad,
+body.pad * {
+  cursor: none !important;
+}
+.sel {
+  outline: 3px solid var(--lamp);
+  outline-offset: 3px;
+}
+.opt:has(.sel) {
+  color: var(--lamp);
+}
+#keys {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: none;
+  gap: 20px;
+  padding: 1px 14px 4px;
+  font-size: 19px;
+  color: #cfc3a6;
+  background: #0a0809e0;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
+}
+#keys.on {
+  display: flex;
+}
+kbd {
+  font: inherit;
+}
+#keys kbd {
+  color: var(--lamp);
+  margin-right: 7px;
+}
+.treedeck {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: #0a0809d8;
+}
+body.pad .layer:not(.full) {
+  padding-bottom: 52px;
+}

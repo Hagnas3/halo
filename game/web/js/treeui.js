@@ -33,7 +33,12 @@ export class TreeUI {
     this.tx = el('canvas', 'treewords');
     this.tip = el('div', 'tip treetip');
     this.head = el('div', 'treehead');
-    root.append(this.cv, this.tx, this.head, this.tip);
+    this.deck = el('div', 'treedeck');
+    root.append(this.cv, this.tx, this.head, this.deck, this.tip);
+    this.pad = G.pads.on(G.player);
+    this.low = false; // choosing among the skills at the bottom, with a controller
+    this.hop(0, 0);
+    this.slots();
     this.mouse = { x: -1, y: -1 };
     this.flash = new Map();
     // How far each hidden path has grown out of the dark.
@@ -56,6 +61,8 @@ export class TreeUI {
       this.cv.setPointerCapture(e.pointerId);
     });
     this.cv.addEventListener('pointermove', (e) => {
+      if (this.pad && !e.movementX && !e.movementY) return;
+      this.pad = false;
       this.mouse = { x: e.clientX, y: e.clientY };
       if (drag) {
         const dx = e.clientX - drag.x,
@@ -76,8 +83,7 @@ export class TreeUI {
       'wheel',
       (e) => {
         e.preventDefault();
-        const i = STEPS.indexOf(this.zt);
-        this.zt = STEPS[clamp(i + (e.deltaY < 0 ? 1 : -1), 0, STEPS.length - 1)];
+        this.zoom(e.deltaY < 0 ? 1 : -1);
       },
       { passive: false },
     );
@@ -86,11 +92,40 @@ export class TreeUI {
   off() {
     removeEventListener('resize', this.fit);
   }
+  /** What is on which button. */
+  slots() {
+    this.deck.replaceChildren(...this.ui.row(G.player).map((c) => c.e));
+  }
+  /** With a controller: on to the next stone in that direction. */
+  hop(x, y) {
+    const o = TREE[this.on] || TREE[this.ch.cls + '.S'];
+    let b = o,
+      least = 1e9;
+    if (x || y)
+      for (const n of Object.values(TREE)) {
+        if (n === o || !shown(this.ch, n.id)) continue;
+        const dx = n.x - o.x,
+          dy = n.y - o.y,
+          along = dx * x + dy * y,
+          side = Math.abs(dx * y) + Math.abs(dy * x);
+        if (along < 8 || side > along * 1.3) continue;
+        // Along a line rather than across the dark.
+        const v = along + side * 1.5 + (o.link.includes(n.id) || n.link.includes(o.id) ? 0 : 45);
+        if (v < least) {
+          least = v;
+          b = n;
+        }
+      }
+    this.on = b.id;
+  }
+  zoom(by) {
+    this.zt = STEPS[clamp(STEPS.indexOf(this.zt) + by, 0, STEPS.length - 1)];
+  }
   get left() {
     return pointsFor(this.ch) - (this.ch.nodes.length - 1);
   }
   words() {
-    this.head.innerHTML = `<h2>Runes of the World Tree</h2><p><b>${this.left}</b> ${this.left === 1 ? 'point' : 'points'} to spend</p><p class="dim">${G.world.type === 'camp' ? `Right-click a node to take it back for ${refundCost(this.ch)} embers. You have ${this.ch.embers}.` : 'Drag to look around. In Lastlight you can take nodes back.'}</p>`;
+    this.head.innerHTML = `<h2>Runes of the World Tree</h2><p><b>${this.left}</b> ${this.left === 1 ? 'point' : 'points'} to spend</p><p class="dim">${G.world.type === 'camp' ? `${this.pad ? `Press ${G.pads.key('second')} on` : 'Right-click'} a node to take it back for ${refundCost(this.ch)} embers. You have ${this.ch.embers}.` : `${this.pad ? '' : 'Drag to look around. '}In Lastlight you can take nodes back.`}</p>`;
   }
   at() {
     const x = (this.mouse.x - innerWidth / 2) / this.z + this.cx,
@@ -184,7 +219,7 @@ export class TreeUI {
       }${n.rule ? `<p class="rule">${esc(n.rule)}</p>` : ''}${n.text ? `<p class="lore">${esc(n.text)}</p>` : ''}`;
     }
     if (n.kind !== 'start')
-      h += `<p class="act">${own ? 'Learned' : this.way.length <= this.left && this.way.length ? `Click to learn${this.way.length > 1 ? `, ${this.way.length} points` : ''}` : `${this.way.length} ${this.way.length === 1 ? 'point' : 'points'} away`}</p>`;
+      h += `<p class="act">${own ? 'Learned' : this.way.length <= this.left && this.way.length ? `${this.pad ? `${G.pads.key('use')} to learn` : 'Click to learn'}${this.way.length > 1 ? `, ${this.way.length} points` : ''}` : `${this.way.length} ${this.way.length === 1 ? 'point' : 'points'} away`}</p>`;
     this.tip.innerHTML = h;
     this.tip.classList.add('on');
     this.move();
@@ -247,6 +282,13 @@ export class TreeUI {
     this.t += dt;
     this.z = damp(this.z, this.zt, 9, dt);
     if (Math.abs(this.z - this.zt) < 0.004) this.z = this.zt;
+    if (this.pad) {
+      const n = TREE[this.on];
+      this.cx = damp(this.cx, n.x * SPREAD, 9, dt);
+      this.cy = damp(this.cy, n.y * SPREAD, 9, dt);
+      this.mouse = { x: innerWidth / 2 + (n.x * SPREAD - this.cx) * this.z, y: innerHeight / 2 + (n.y * SPREAD - this.cy) * this.z };
+      this.over();
+    }
     const g = this.cv.getContext('2d'),
       w = this.tx.getContext('2d'),
       z = this.z,

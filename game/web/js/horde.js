@@ -223,7 +223,7 @@ export const horde = ({ swipe, charged, burning, spawn, SHIELD }) => ({
                 type: 'cold',
                 src: f,
                 hit: (t) => {
-                  if (t === G.player) t.chill = Math.max(t.chill, 2.6);
+                  if (t.hero) t.chill = Math.max(t.chill, 2.6);
                   G.fx.smoke(t.x, 0.6, t.z, '#d8dce0', 5, 0.5, 0.8, 0.3, 0.7);
                 },
               });

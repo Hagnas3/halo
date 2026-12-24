@@ -5,6 +5,7 @@ import { GLOW } from './particles.js';
 import { foeDmg, foeLife } from './data.js';
 import { motion } from './moves.js';
 import { horde } from './horde.js';
+import { allDown, nearestHero, tougher } from './party.js';
 
 /** Takes turns: only a few enemies press the attack, and never all at the same
  * moment. The others hold the ground they have taken and wait for an opening. Who
@@ -24,7 +25,8 @@ export const Turns = {
     if (G.time < this.next && f.elite !== 2) return false;
     const l = f.lvl,
       max = kind === 'close' ? (l < 5 ? 1 : 2) : kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
-    let n = 0;
+    // Everybody has their own to deal with.
+    let n = kind === 'close' ? 0 : 1 - G.players.length;
     for (const o of this.list) if (o.turnKind === kind) n++;
     if (n >= max && f.elite !== 2) return false;
     f.turnKind = kind;
@@ -1084,7 +1086,7 @@ export class Foe {
     this.r = d.r * (o.scale || 1);
     this.mass = d.mass;
     this.speed = d.speed * R.range(0.92, 1.08);
-    this.max = this.hp = foeLife(lvl) * d.life * (o.frac || 1) * R.range(0.92, 1.08);
+    this.max = this.hp = foeLife(lvl) * tougher() * d.life * (o.frac || 1) * R.range(0.92, 1.08);
     this.dmg = foeDmg(lvl) * d.dmg;
     this.top = (d.top || 2) * this.scale;
     this.blood = d.blood || 'blood';
@@ -1224,7 +1226,7 @@ export class Foe {
       bd = 1e9;
     for (const t of allies()) {
       if (t.gone) continue;
-      const d = dist(this, t) * (t.decoy ? 0.3 : t === G.player ? 0.85 : 1);
+      const d = dist(this, t) * (t.decoy ? 0.3 : t.hero ? 0.85 : 1) * (t === this.target ? 0.8 : 1);
       if (d < bd) {
         bd = d;
         b = t;
@@ -1384,7 +1386,9 @@ export class Foe {
     for (const [a, t] of this.cds) this.cds.set(a, t - dt * q);
     this.target = this.pick();
     const t = this.target;
-    if (!t || G.player.dead) {
+    // From here on `G.player` is the one it is after.
+    G.player = t?.hero ? t : nearestHero(this) || G.player;
+    if (!t || allDown()) {
       this.at = null;
       this.act = null;
       this.eye = null;
@@ -1439,7 +1443,7 @@ export class Foe {
       return;
     }
     const def = this.def,
-      me = t === G.player,
+      me = !!t.hero,
       // Walk: straight when the way is clear, otherwise follow the paths.
       see = (this.look = (this.look || 0) - dt) <= 0 ? ((this.look = 0.3), (this.clear = G.world.sees(this, t, this.r * 0.8))) : this.clear;
     this.wait -= dt * q;
@@ -1716,6 +1720,7 @@ export class Minion {
       rot: p.rot,
       clock: R() * 9,
       seed: R() * 9,
+      by: p,
       walk: 0,
       run: 0,
       scale: 0.95,

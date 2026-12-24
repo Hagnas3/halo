@@ -1294,14 +1294,15 @@ export class World {
     return { x: this.start.x, z: this.start.z };
   }
   /** Walking distance to the player from every cell nearby. */
-  spread(p) {
+  spread(l) {
     const N = this.n,
-      s = Math.floor(p.z / CELL) * N + Math.floor(p.x / CELL);
-    if (s === this.flowAt) return;
-    this.flowAt = s;
+      from = l.map((p) => Math.floor(p.z / CELL) * N + Math.floor(p.x / CELL)),
+      key = from.join();
+    if (key === this.flowAt) return;
+    this.flowAt = key;
     const f = this.flow.fill(65535),
-      far = [[s]];
-    f[s] = 0;
+      far = [from];
+    for (const s of from) f[s] = 0;
     // Cells with something in them count as a longer way.
     for (let d = 0; d < 46; d++)
       for (const k of far[d] || [])
@@ -1314,7 +1315,7 @@ export class World {
             }
           }
   }
-  /** Direction for a walker at e towards the player, around walls. */
+  /** Direction for a walker at e towards the nearest player, around walls. */
   way2player(e) {
     const N = this.n,
       a = Math.floor(e.x / CELL),
@@ -1338,12 +1339,15 @@ export class World {
   }
 
   // Life ------------------------------------------------------------------------
-  update(dt, p) {
-    const a = Math.floor(p.x / CELL),
-      c = Math.floor(p.z / CELL);
-    if (a !== this.la || c !== this.lc) {
-      this.la = a;
-      this.lc = c;
+  /** p: the middle of what is seen. heroes: everybody who walks here. */
+  update(dt, p, heroes) {
+    for (const h of heroes) {
+      const a = Math.floor(h.x / CELL),
+        c = Math.floor(h.z / CELL),
+        k = c * this.n + a;
+      if (h.cell === k && h.land === this.seen) continue;
+      h.cell = k;
+      h.land = this.seen;
       for (let j = -8; j <= 8; j++)
         for (let i = -8; i <= 8; i++)
           if (i * i + j * j < 70) {
@@ -1351,7 +1355,7 @@ export class World {
             if (k >= 0 && k < this.seen.length) this.seen[k] = 1;
           }
     }
-    this.spread(p);
+    this.spread(heroes);
     for (const t of this.torches) {
       const d = Math.hypot(t.x - p.x, t.z - p.z);
       if (d > 26) continue;

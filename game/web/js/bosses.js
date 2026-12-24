@@ -3,6 +3,7 @@ import { CONE, CRACK, DISC, FROST, HOOP, LAVA, LINE, RUNE, SAFE, VOID } from './
 import { after, ahead, allies, blast, every, hurt, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
 import { Foe, appear, burning, spawn, vanish } from './foes.js';
 import { foeDmg, foeLife } from './data.js';
+import { allDown, living, nearestHero, tougher } from './party.js';
 
 const P = () => G.player;
 const C = () => G.world.center;
@@ -929,9 +930,10 @@ export const BOSSES = {
               G.gfx.light(f.x, 1.6, f.z, '#ff9040', 60, 11);
             }
           every(q, 0.5, dt, () => {
-            if (!fires.some((f) => f.on && dist(f, P()) < 3.6)) {
-              P().chill = 1.5;
-              strike(P(), b.dmg * (0.3 + q.t * 0.035), 'cold', b, { tick: true });
+            for (const p of living()) {
+              if (fires.some((f) => f.on && dist(f, p) < 3.6)) continue;
+              p.chill = 1.5;
+              strike(p, b.dmg * (0.3 + q.t * 0.035), 'cold', b, { tick: true });
             }
           });
           if (q.t > 2) every((q.s ||= {}), 1.5, dt, () => warnDisc(P().x, P().z, 1.7, 1, b.dmg * 0.6, 'cold', null, { c: '#60b0ff', shake: 0.1 }));
@@ -1120,11 +1122,12 @@ export const BOSSES = {
                 q.off = true;
                 return;
               }
-              const p = P(),
-                d = dist(b, p) || 1,
-                v = clamp(q.t) * 3.7;
-              p.x += ((b.x - p.x) / d) * v * dt;
-              p.z += ((b.z - p.z) / d) * v * dt;
+              for (const p of living()) {
+                const d = dist(b, p) || 1,
+                  v = clamp(q.t) * 3.7;
+                p.x += ((b.x - p.x) / d) * v * dt;
+                p.z += ((b.z - p.z) / d) * v * dt;
+              }
               G.fx.motes(b.x, 1.5, b.z, R.range(5, 16), 3, 'holy');
               G.gfx.shake(dt);
               every(q, 0.3, dt, () => blast(b.x, b.z, 3.9, b.dmg * 0.7, 'shadow', b, { tick: true }));
@@ -1175,7 +1178,7 @@ export const BOSSES = {
       zone({
         life: 1e9,
         update(dt, q) {
-          if (P().dead) {
+          if (allDown()) {
             q.off = true;
             return;
           }
@@ -1185,11 +1188,12 @@ export const BOSSES = {
               G.fx.embers(e.x, 0.4, e.z, 0.3, 1, 'holy', 1.4);
               G.gfx.light(e.x, 0.9, e.z, '#ffc060', 22, 6);
               G.rigs.add('gold', { x: e.x, y: 1 + Math.sin(q.t * 3) * 0.2, z: e.z, rot: q.t, clock: 0, seed: 0, scale: 1.4 });
-              if (dist(e, P()) < 1.5) {
+              const p = nearestHero(e);
+              if (p && dist(e, p) < 1.5) {
                 e.got = true;
                 G.fx.explode(e.x, e.z, 2.5, 'holy', { shake: 0.2 });
                 G.audio.chime(l.filter((k) => k.got).length);
-                G.ui.float(P().x, 2.6, P().z, `${l.filter((k) => k.got).length} of 4`, '#ffd070', 22);
+                G.ui.float(p.x, 2.6, p.z, `${l.filter((k) => k.got).length} of 4`, '#ffd070', 22);
               }
             }
           if (l.every((e) => e.got)) {
@@ -1201,7 +1205,7 @@ export const BOSSES = {
           G.gfx.dark = 0;
         },
       });
-      while (!done && !P().dead) {
+      while (!done && !allDown()) {
         const p = P(),
           h = R() * TAU,
           s = { x: p.x + Math.sin(h) * 9, z: p.z + Math.cos(h) * 9 },
@@ -1236,7 +1240,7 @@ export const BOSSES = {
         });
         yield R.range(1.5, 2.1);
       }
-      if (P().dead) return;
+      if (allDown()) return;
       b.x = x;
       b.z = z;
       b.away = false;
@@ -1323,7 +1327,7 @@ export class Boss extends Foe {
     this.boss = true;
     this.id = id;
     this.scale = d.scale;
-    this.max = this.hp = foeLife(lvl) * 0.85 * d.life * (o.tough || 1);
+    this.max = this.hp = foeLife(lvl) * tougher(true) * 0.85 * d.life * (o.tough || 1);
     this.dmg = foeDmg(lvl) * d.dmg;
     this.mode = 'face';
     this.wake = 2.4;
@@ -1346,11 +1350,17 @@ export class Boss extends Foe {
     if (this.away) this.away = false;
   }
   think(dt) {
-    if (G.player.dead) {
+    if (allDown()) {
       this.act = null;
       return;
     }
-    this.target = G.player;
+    // With several around it, it turns to another one now and then.
+    this.eyeT = (this.eyeT || 0) - dt;
+    if (!this.target || this.target.dead || (this.eyeT <= 0 && !this.play && !this.dash)) {
+      this.eyeT = R.range(4, 8);
+      this.target = this.target && R() < 0.4 ? R.pick(living()) : nearestHero(this);
+    }
+    G.player = this.target;
     this.eye = angTo(this, G.player);
     this.playOn(dt);
     if (this.wake > 0) {

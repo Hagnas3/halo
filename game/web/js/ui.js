@@ -8,7 +8,9 @@ import { TreeUI } from './treeui.js';
 import { band, bowl, flask, frames, gemIcon, icon, itemIcon, runeIcon } from './sprites.js';
 import { Save, blank } from './save.js';
 import { better, verdict } from './worth.js';
-import { SLOT_KEYS, fullscreen } from './game.js';
+import { fullscreen } from './game.js';
+import { Lobby, freeName } from './lobby.js';
+import { allDown, several } from './party.js';
 
 const TYPE = {
   phys: ['Physical', '#ead8c0'],
@@ -54,9 +56,10 @@ export class UI {
     this.mini = $('#mini');
     this.tip = el('div', 'tip');
     document.body.append(this.tip);
-    $('#open-bag').onclick = () => this.toggle('bag');
-    $('#open-tree').onclick = () => this.toggle('tree');
-    $('#open-menu').onclick = () => this.open('menu');
+    const me = () => G.players.find((p) => p.input === G.input) || G.players[0];
+    $('#open-bag').onclick = () => this.toggle('bag', me());
+    $('#open-tree').onclick = () => this.toggle('tree', me());
+    $('#open-menu').onclick = () => this.open('menu', me());
   }
   get set() {
     return Save.data.set;
@@ -64,6 +67,7 @@ export class UI {
   /** Swaps the content of the front layer. */
   layer(html, cls = '') {
     this.hint();
+    this.unpop();
     const e = el('div', 'layer ' + cls, html);
     this.root.replaceChildren(e);
     stagger(e);
@@ -75,11 +79,12 @@ export class UI {
   }
 
   // Before the game ------------------------------------------------------------
-  title() {
+  title(together = false) {
     const l = Save.data.chars;
+    this.together = together;
     if (!l.length) return this.welcome();
     const e = this.layer(
-        `<div class="title"><h1>${drift('Gravelight')}</h1>${rune(3, 16)}<p class="sub">Choose who carries the lantern</p><div class="chars"></div><div class="row"><button class="btn" data-new>New character</button><button class="btn quiet" data-set>Settings</button></div></div>`,
+        `<div class="title"><h1>${drift('Gravelight')}</h1>${rune(3, 16)}<p class="sub">${together ? 'Choose who leads the others' : 'Choose who carries the lantern'}</p><div class="chars"></div><div class="row"><button class="btn" data-new>New character</button>${together ? '' : '<button class="btn" data-co>Play together</button>'}<button class="btn quiet" data-set>Settings</button></div></div>`,
       ),
       box = $('.chars', e);
     [...l]
@@ -113,6 +118,7 @@ export class UI {
         box.append(b);
       });
     $('[data-new]', e).onclick = () => this.create();
+    if (!together) $('[data-co]', e).onclick = () => this.title(true);
     $('[data-set]', e).onclick = () => this.settings(() => this.title());
   }
   welcome() {
@@ -163,12 +169,12 @@ export class UI {
     };
     $('form', e).onsubmit = (ev) => {
       ev.preventDefault();
-      const n = $('input', e).value.trim() || { warden: 'Bram', stalker: 'Wren', cinder: 'Isolde', grave: 'Mordecai' }[cls];
+      const n = $('input', e).value.trim() || freeName(cls);
       this.model = null;
       this.clear();
       G.game.play(newChar(cls, n));
     };
-    $('input', e).focus();
+    if (!G.pads.on()) $('input', e).focus();
   }
 
   // While playing -----------------------------------------------------------------
@@ -176,6 +182,7 @@ export class UI {
     this.hudEl.classList.toggle('on', on);
     this.hudEl.classList.remove('back');
     this.floats.length = 0;
+    this.crowd();
     if (on) {
       this.bar();
       this.xpShown = 0;
@@ -184,33 +191,118 @@ export class UI {
       this.panel = null;
     }
   }
-  bar() {
-    const b = $('#slots'),
-      c = G.player.ch;
-    b.replaceChildren();
-    this.cells = [];
-    SLOT_KEYS.forEach((k, i) => {
-      const id = G.player.skill(i),
-        e = el('button', 'slot' + (id ? '' : ' empty'), `${id ? icon(id, TYPE[SKILLS[id].type][1]) : ''}<span class="cd"></span><kbd>${k}</kbd>`);
+  /** The six skills of somebody, with the button each is on. */
+  row(p, tag = 'button') {
+    return [0, 1, 2, 3, 4, 5].map((i) => {
+      const id = p.skill(i),
+        e = el(
+          tag,
+          'slot' + (id ? '' : ' empty'),
+          `${id ? icon(id, TYPE[SKILLS[id].type][1]) : ''}<span class="cd"></span><kbd>${{ Square: 'Sq', Triangle: 'Tri' }[G.pads.key(i, p)] || G.pads.key(i, p)}</kbd>`,
+        );
       e.style.setProperty('--hue', id ? TYPE[SKILLS[id].type][1] : '#555');
-      e.onclick = () => this.assign(i, e);
-      if (id) this.tipOn(e, () => this.skillText(id, true));
-      else this.tipOn(e, () => '<p>Learn skills in the skill tree, then put them here.</p>');
-      b.append(e);
-      this.cells.push({ e, cd: $('.cd', e), id });
+      if (tag === 'button') {
+        e.onclick = () => this.assign(i, e);
+        if (id) this.tipOn(e, () => this.skillText(id, true));
+        else this.tipOn(e, () => '<p>Learn skills in the skill tree, then put them here.</p>');
+      }
+      return { e, cd: $('.cd', e), id };
     });
-    const n = pointsFor(c) - (c.nodes.length - 1);
+  }
+  /** How the skills of somebody are doing. */
+  cool(cells, p) {
+    for (const c of cells) {
+      const id = c.id;
+      if (!id) continue;
+      const cd = p.cds[id] > 0 ? p.cds[id] : 0,
+        k = cd / (p.cdOf(id) || 1);
+      if (c.k !== k) {
+        c.k = k;
+        c.cd.style.setProperty('--k', clamp(k));
+        c.cd.textContent = cd > 0.95 ? Math.ceil(cd) : '';
+      }
+      const dry = !p.sheet.f.has('blood') && p.mana < p.cost(id);
+      if (dry !== c.dry) {
+        c.dry = dry;
+        c.e.classList.toggle('dry', dry);
+      }
+    }
+  }
+  /** One card for each of several players, in place of the large display of a single one. */
+  crowd() {
+    const on = several(),
+      box = $('#crew');
+    this.hudEl.classList.toggle('coop', on);
+    box.replaceChildren();
+    this.mates = [];
+    if (!on) return;
+    for (const p of [...G.players].sort((a, b) => a.seat - b.seat)) {
+      const e = el(
+          'div',
+          'mate',
+          `<div class="who"><b>${esc(p.ch.name)}</b><small></small></div><div class="gauge life"><i></i><span></span><em></em></div><div class="gauge mana"><i></i><span></span><em></em></div><div class="set6"></div><div class="xp"><i></i></div>`,
+        ),
+        cells = this.row(p, 'div');
+      e.style.setProperty('--hue', p.hue);
+      $('.set6', e).append(...cells.map((c) => c.e));
+      box.append(e);
+      const q = (s) => $(s, e);
+      this.mates.push({
+        p,
+        e,
+        cells,
+        lv: q('small'),
+        l: q('.life i'),
+        lt: q('.life span'),
+        lf: q('.life em'),
+        m: q('.mana i'),
+        mt: q('.mana span'),
+        mf: q('.mana em'),
+        x: q('.xp i'),
+      });
+    }
+  }
+  crew() {
+    const put = (o, k, e, v) => {
+      if (o[k] === v) return;
+      o[k] = v;
+      e.textContent = v;
+    };
+    for (const o of this.mates) {
+      const p = o.p,
+        s = p.sheet,
+        n = pointsFor(p.ch) - (p.ch.nodes.length - 1);
+      this.cool(o.cells, p);
+      o.l.style.transform = `scaleX(${clamp(p.hp / s.life)})`;
+      o.m.style.transform = `scaleX(${clamp(p.mana / s.mana)})`;
+      o.x.style.transform = `scaleX(${p.ch.lvl >= MAX_LEVEL ? 1 : clamp(p.ch.xp / xpFor(p.ch.lvl))})`;
+      put(o, 'a', o.lt, p.dead ? 'Fallen' : fmt(p.hp) + (p.ward >= 1 ? ` + ${fmt(p.ward)}` : ''));
+      put(o, 'b', o.mt, fmt(p.mana));
+      put(o, 'c', o.lf, `${p.flasks[0]}`);
+      put(o, 'd', o.mf, `${p.flasks[1]}`);
+      put(o, 'f', o.lv, `Level ${p.ch.lvl}${n > 0 ? `, ${n} ${n === 1 ? 'point' : 'points'}` : ''}`);
+      o.lv.classList.toggle('new', n > 0);
+      o.e.classList.toggle('down', !!p.dead);
+    }
+  }
+  bar() {
+    const p = G.players[0],
+      b = $('#slots');
+    if (!p) return;
+    this.cells = this.row(p);
+    b.replaceChildren(...this.cells.map((c) => c.e));
+    if (several()) this.crowd();
+    this.tree?.slots();
+    const c = p.ch,
+      n = pointsFor(c) - (c.nodes.length - 1);
     $('#open-tree').dataset.n = n > 0 ? n : '';
     $('#open-tree').classList.toggle('new', n > 0);
   }
   /** Choose which skill sits on a key. */
   assign(i, at) {
-    if (this.pop) {
-      this.pop.remove();
-      this.pop = null;
-      return;
-    }
+    if (this.pop) return this.unpop();
     this.hint();
+    this.popAt = at;
     const c = G.player.ch,
       ids = ['basic', ...c.nodes.map((n) => TREE[n]?.skill).filter(Boolean)],
       p = (this.pop = el('div', 'pop', ''));
@@ -223,16 +315,16 @@ export class UI {
         const j = c.slots.indexOf(id);
         if (j >= 0) c.slots[j] = c.slots[i] ?? null;
         c.slots[i] = id;
-        p.remove();
-        this.pop = null;
+        this.unpop();
         this.hint();
         this.bar();
+        if (this.tree?.low) G.pads.hold(this.tree.deck.children[i]);
         G.game.save();
         G.audio.ui(1);
       };
       p.append(b);
     }
-    if (ids.length < 2) p.append(el('p', 'dim', 'Learn more skills in the skill tree (T).'));
+    if (ids.length < 2) p.append(el('p', 'dim', `Learn more skills in the skill tree (${G.pads.key('tree')}).`));
     const r = at.getBoundingClientRect();
     p.style.left = `${r.left + r.width / 2}px`;
     p.style.bottom = `${innerHeight - r.top + 12}px`;
@@ -251,6 +343,10 @@ export class UI {
         ),
       0,
     );
+  }
+  unpop() {
+    this.pop?.remove();
+    this.pop = null;
   }
   skillText(id, full) {
     const s = SKILLS[id],
@@ -331,8 +427,11 @@ export class UI {
     clearTimeout(this.placeT);
     this.placeT = setTimeout(() => e.classList.remove('on'), 3200);
   }
-  leveled(l, n) {
-    this.place(`Level ${l}`, n === 1 ? 'One point for the skill tree. Press T' : `${n} points for the skill tree. Press T`);
+  leveled(l, n, p) {
+    this.place(
+      several() ? `${p.ch.name}, level ${l}` : `Level ${l}`,
+      `${n === 1 ? 'One point' : `${n} points`} for the skill tree. Press ${G.pads.key('tree', p)}`,
+    );
     this.bar();
   }
   got(it, item) {
@@ -340,7 +439,7 @@ export class UI {
       e = el(
         'div',
         'got',
-        `<img class="ico item" alt="" src="${it.pic().toDataURL()}"><span>${esc(it.name)}${up ? '<small class="good">Better than what you wear</small>' : ''}</span>`,
+        `<img class="ico item" alt="" src="${it.pic().toDataURL()}"><span>${esc(it.name)}${several() ? `<small style="color:${G.player.hue}">${esc(G.player.ch.name)}</small>` : ''}${up ? '<small class="good">Better than what you wear</small>' : ''}</span>`,
       );
     e.style.setProperty('--hue', RARITY[it.rar].c);
     const l = $('#gets');
@@ -360,7 +459,7 @@ export class UI {
     if (won) this.call('The dark lets go.', 3);
   }
   beacon(first, deep, id) {
-    const n = G.player.ch.beacons.length;
+    const n = G.players[0].ch.beacons.length;
     if (deep) this.place(`Depth ${deep} cleared`, 'The dark goes deeper');
     else if (first)
       this.place(
@@ -371,10 +470,12 @@ export class UI {
     void id;
   }
   fallen(src, lost) {
+    this.close();
     this.panel = 'dead';
+    $('#call').classList.remove('on');
     const n = src?.boss ? src.def.name : src?.title || src?.def?.rig,
       e = this.layer(
-        `<div class="dead"><h1>${drift('You fell')}</h1><p>${n ? `${esc(String(n).replace(/^./, (c) => c.toUpperCase()))} put out your light. ` : ''}${lost ? `You lost ${fmt(lost)} experience.` : ''}</p><div class="row"><button class="btn main" data-r>${G.world.type === 'arena' ? 'Try again' : 'Get up'}</button><button class="btn quiet" data-c>Return to Lastlight</button></div></div>`,
+        `<div class="dead"><h1>${drift(several() ? 'All of you fell' : 'You fell')}</h1><p>${n ? `${esc(String(n).replace(/^./, (c) => c.toUpperCase()))} put out ${several() ? 'the last' : 'your'} light. ` : ''}${lost ? (several() ? 'Everybody lost a tenth of their experience.' : `You lost ${fmt(lost)} experience.`) : ''}</p><div class="row"><button class="btn main" data-r>${G.world.type === 'arena' ? 'Try again' : 'Get up'}</button><button class="btn quiet" data-c>Return to Lastlight</button></div></div>`,
         'dim',
       );
     const go = (f) => {
@@ -392,9 +493,9 @@ export class UI {
   }
 
   // Windows ----------------------------------------------------------------------------
-  toggle(k) {
+  toggle(k, who) {
     if (this.panel === 'dead' || G.state !== 'play') return;
-    this.panel === k ? this.close() : this.open(k);
+    this.panel === k ? this.close() : this.open(k, who);
   }
   toggleMap() {
     this.big = !this.big;
@@ -407,17 +508,22 @@ export class UI {
     this.doll?.off();
     this.doll = null;
     this.panel = null;
+    this.lobby = null;
     this.hudEl.classList.remove('back');
     this.clear();
     this.sheetEl = null;
     G.input.held.clear();
     G.input.down = {};
+    G.pads.settle();
     G.player?.refresh();
+    G.game.settle();
   }
-  open(k) {
-    if (this.panel === 'dead' || !G.player || G.player.dead) return;
+  /** who: whose window it is. The game rests until it is closed. */
+  open(k, who = G.player) {
+    if (this.panel === 'dead' || !who || (who.dead && (k !== 'menu' || allDown()))) return;
     this.close();
     this.panel = k;
+    this.who = G.player = who;
     this.hudEl.classList.add('back');
     $('#call').classList.remove('on');
     G.audio.start();
@@ -434,7 +540,19 @@ export class UI {
       smith: () => openBag(this, 'smith'),
       gems: () => openBag(this, 'gems'),
       sage: () => this.sage(),
+      lobby: () => (this.lobby = new Lobby(this, this.first)),
     })[k]();
+    if (several() && !['lobby', 'map', 'sage'].includes(k)) {
+      const t = el('p', 'whose', esc(who.ch.name));
+      t.style.setProperty('--hue', who.hue);
+      this.root.firstChild.append(t);
+    }
+  }
+  /** first: the controller that asks to join. */
+  openLobby(first) {
+    this.first = first;
+    this.open('lobby', G.players[0]);
+    this.first = null;
   }
   x(e) {
     const b = el('button', 'btn small quiet close', 'Close');
@@ -496,7 +614,7 @@ export class UI {
     return esc(this.un?.[it.u] ?? ((this.un = Object.fromEntries(UN.map((u) => [u.id, u.text]))), this.un[it.u]) ?? '');
   }
   map() {
-    const c = G.player.ch,
+    const c = G.players[0].ch,
       run = c.run,
       open = (i) => i === 0 || c.beacons.includes(ZONES[i - 1].id),
       all = c.beacons.length === 5,
@@ -532,7 +650,7 @@ export class UI {
     }
   }
   sage() {
-    const c = G.player.ch,
+    const c = G.players[0].ch,
       n = c.beacons.length,
       t = [
         'The sun did not set. It was put out. Five beacons used to answer it, one in each land. Light the first one in the Mourning Wood, and we will see if anything answers back.',
@@ -545,13 +663,14 @@ export class UI {
       e = this.layer(
         `<div class="panel talk"><h2>Emric, keeper of the fire</h2>${rune(7)}<p>${drift(t, 'quick')}</p><div class="row"><button class="btn" data-t>Take back skill points</button><button class="btn quiet" data-x>Leave</button></div></div>`,
       );
-    $('[data-t]', e).onclick = () => this.open('tree');
+    $('[data-t]', e).onclick = () => this.open('tree', this.who);
     $('[data-x]', e).onclick = () => this.close();
   }
   menu() {
     const camp = G.world.type === 'camp',
+      guest = this.who !== G.players[0],
       e = this.layer(
-        `<div class="panel talk"><h2>Paused</h2>${rune(9)}<div class="stack"><button class="btn main" data-a>Continue</button>${camp ? '' : '<button class="btn" data-c>Return to Lastlight</button>'}<button class="btn" data-s>Settings</button><button class="btn" data-h>Controls</button><button class="btn quiet" data-q>Save and quit to title</button></div></div>`,
+        `<div class="panel talk"><h2>Paused</h2>${rune(9)}<div class="stack"><button class="btn main" data-a>Continue</button>${camp ? '' : '<button class="btn" data-c>Return to Lastlight</button>'}<button class="btn" data-p>Play together</button><button class="btn" data-s>Settings</button><button class="btn" data-h>Controls</button><button class="btn quiet" data-q>${guest ? 'Save and leave the others' : 'Save and quit to title'}</button></div></div>`,
         'dim',
       );
     $('[data-a]', e).onclick = () => this.close();
@@ -562,36 +681,56 @@ export class UI {
         G.game.camp();
       };
     $('[data-s]', e).onclick = () => this.settings(() => this.menu());
+    $('[data-p]', e).onclick = () => this.openLobby();
     $('[data-q]', e).onclick = () => {
+      const p = this.who;
       this.close();
+      if (guest) return G.game.leave(p);
       G.game.quit();
     };
     $('[data-h]', e).onclick = () => {
-      const k = this.layer(
-        `<div class="panel talk"><h2>Controls</h2>${rune(11)}<dl class="keys">${[
-          ['W A S D', 'Move'],
-          ['Mouse', 'Aim'],
-          ['Left button', 'Basic attack'],
-          ['Right button, Q, E, R, F', 'Skills'],
-          ['Space', 'Roll. Nothing can hurt you for a moment. You have breath for two in a row'],
-          ['1 and 2', 'Drink life or mana. Kills refill the flasks'],
-          ['G', 'Use what is near'],
-          ['I or Tab', 'Gear'],
-          ['T', 'Skill tree'],
-          ['M', 'Bigger map'],
-          ['F11', 'Full screen'],
-        ]
-          .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`)
-          .join('')}</dl><button class="btn" data-b>Back</button></div>`,
-        'dim',
-      );
+      const pad = G.pads.on(this.who);
+      const n = (a) => G.pads.key(a, pad ? this.who : null),
+        k = this.layer(
+          `<div class="panel talk"><h2>Controls</h2>${rune(11)}<dl class="keys">${(pad
+            ? [
+                ['Left stick', 'Move'],
+                ['Right stick', 'Aim. Leave it alone to aim at whoever is in front of you'],
+                [n(0), 'Basic attack'],
+                [[1, 2, 3, 4, 5].map(n).join(', '), 'Skills'],
+                [n('roll'), 'Roll. Nothing can hurt you for a moment. You have breath for two in a row'],
+                [`${n('life')} and right`, 'Drink life or mana. Kills refill the flasks'],
+                [n('use'), 'Use what is near'],
+                [n('bag'), 'Gear'],
+                [n('tree'), 'Skill tree, and which skill is on which button'],
+                [n('map'), 'Bigger map'],
+                [n('menu'), 'This menu'],
+              ]
+            : [
+                ['W A S D', 'Move'],
+                ['Mouse', 'Aim'],
+                ['Left button', 'Basic attack'],
+                ['Right button, Q, E, R, F', 'Skills'],
+                ['Space', 'Roll. Nothing can hurt you for a moment. You have breath for two in a row'],
+                ['1 and 2', 'Drink life or mana. Kills refill the flasks'],
+                ['G', 'Use what is near'],
+                ['I or Tab', 'Gear'],
+                ['T', 'Skill tree'],
+                ['M', 'Bigger map'],
+                ['F11', 'Full screen'],
+              ]
+          )
+            .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`)
+            .join('')}</dl><button class="btn" data-b>Back</button></div>`,
+          'dim',
+        );
       $('[data-b]', k).onclick = () => this.menu();
     };
   }
   settings(back) {
     const s = this.set,
       e = this.layer(
-        `<div class="panel talk"><h2>Settings</h2>${rune(13)}<div class="opts"><label class="opt"><span>Light effects</span><input type="range" min="0" max="1.6" step="0.1" value="${s.glow}" data-k="glow"></label><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
+        `<div class="panel talk"><h2>Settings</h2>${rune(13)}<div class="opts"><label class="opt"><span>Light effects</span><input type="range" min="0" max="1.6" step="0.1" value="${s.glow}" data-k="glow"></label><label class="opt"><span>Sounds</span><input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-k="vol"></label><label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${s.mus}" data-k="mus"></label><label class="opt"><span>Screen shake</span><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-k="shake"></label><label class="opt"><span>Damage numbers</span><input type="checkbox" ${s.numbers ? 'checked' : ''} data-n></label><label class="opt"><span>Controller rumble</span><input type="checkbox" ${s.rumble ? 'checked' : ''} data-r></label></div><p class="dim note"></p><div class="row"><button class="btn" data-b>Done</button><button class="btn quiet" data-f>Full screen</button></div></div>`,
         'dim',
       );
     e.querySelectorAll('[data-k]').forEach(
@@ -607,6 +746,7 @@ export class UI {
         }),
     );
     $('[data-n]', e).onchange = (ev) => (s.numbers = ev.target.checked);
+    $('[data-r]', e).onchange = (ev) => (s.rumble = ev.target.checked);
     $('[data-b]', e).onclick = () => {
       Save.store();
       back();
@@ -626,8 +766,10 @@ export class UI {
     if (this.tree) this.tree.frame(dt);
     if (this.doll) this.doll.draw(dt);
     if (!p || G.state !== 'play') return;
+    const co = several();
     if (this.panel && this.panel !== 'dead') {
-      this.orbs(g, dt, p);
+      if (!co) this.orbs(g, dt, p);
+      else this.crew();
       return;
     }
     g.textAlign = 'center';
@@ -678,7 +820,7 @@ export class UI {
     const used = [];
     g.font = '18px Jersey';
     for (const d of G.drops) {
-      if (!d.face || d.t < 0.4 || dist(d, p) > 17) continue;
+      if (!d.face || d.t < 0.4 || dist(d, G.mid) > (co ? 24 : 17)) continue;
       const s = G.gfx.toScreen(d.x, 0.9, d.z);
       if (!s.on) continue;
       const w = g.measureText(d.face.name).width + 14,
@@ -716,10 +858,14 @@ export class UI {
       g.fillText(f.t, x, y);
     }
     g.globalAlpha = 1;
-    const sp = G.game.spot;
-    if (sp && !p.dead) {
+    this.marks(g);
+    const told = new Set();
+    for (const p of G.players) {
+      const sp = p.spot;
+      if (!sp || p.dead || told.has(sp)) continue;
+      told.add(sp);
       const s = G.gfx.toScreen(sp.x, 3.1, sp.z),
-        key = G.world.type === 'camp' ? 'G or click' : 'G';
+        key = G.world.type === 'camp' && !G.pads.on(p) ? 'G or click' : G.pads.key('use', p);
       g.font = '26px Jersey';
       g.lineWidth = 4;
       g.strokeStyle = '#000c';
@@ -742,29 +888,16 @@ export class UI {
       $('#boss').classList.toggle('open', b.stun > 0 || b.open > 0);
       $('#boss').classList.toggle('hard', !!b.immune);
     }
-    this.orbs(g, dt, p);
-    this.arrow(g, p);
+    if (co) this.crew();
+    else this.orbs(g, dt, p);
+    this.arrow(g, G.mid, G.players[0].ch.run);
     this.miniT = (this.miniT || 0) - dt;
     if (this.miniT <= 0) {
       this.miniT = 0.08;
-      this.minimap(p);
+      this.minimap(G.mid, G.players[0].ch.run);
     }
-    for (const c of this.cells) {
-      const id = c.id;
-      if (!id) continue;
-      const cd = p.cds[id] > 0 ? p.cds[id] : 0,
-        k = cd / (p.cdOf(id) || 1);
-      if (c.k !== k) {
-        c.k = k;
-        c.cd.style.setProperty('--k', clamp(k));
-        c.cd.textContent = cd > 0.95 ? Math.ceil(cd) : '';
-      }
-      const dry = !p.sheet.f.has('blood') && p.mana < p.cost(id);
-      if (dry !== c.dry) {
-        c.dry = dry;
-        c.e.classList.toggle('dry', dry);
-      }
-    }
+    if (co) return;
+    this.cool(this.cells, p);
     const xk = p.ch.lvl >= MAX_LEVEL ? 1 : clamp(p.ch.xp / xpFor(p.ch.lvl));
     if (this.xk !== xk) {
       this.xk = xk;
@@ -779,6 +912,57 @@ export class UI {
     if (this.em !== em) {
       this.em = em;
       $('#ember').textContent = em;
+    }
+  }
+  /** Whose figure is whose, where a controller aims, and who waits to be lifted up. */
+  marks(g) {
+    const co = several();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const p of G.players) {
+      if (p.input.aiming && !p.dead) {
+        const s = G.gfx.toScreen(p.input.aim.x, 0.6, p.input.aim.z);
+        for (const [w, c] of [
+          [7, '#0a0809'],
+          [3, co ? p.hue : '#f1e6cc'],
+        ])
+          for (const [x, y] of [
+            [0, -14],
+            [0, 14],
+            [-14, 0],
+            [14, 0],
+          ]) {
+            g.fillStyle = c;
+            g.fillRect(Math.round(s.x + x - w / 2), Math.round(s.y + y - w / 2), w, w);
+          }
+      }
+      if (!co) continue;
+      const s = G.gfx.toScreen(p.x, p.dead ? 1.4 : 2.7 + p.y, p.z),
+        x = Math.round(clamp(s.x, 40, innerWidth - 40)),
+        y = Math.round(clamp(s.y, 40, innerHeight - 190));
+      if (p.dead) {
+        const t = p.lifted > 0 ? 'Getting up' : `${p.ch.name} fell`;
+        g.font = '20px Jersey';
+        g.lineWidth = 4;
+        g.strokeStyle = '#000c';
+        g.strokeText(t, x, y - 16);
+        g.fillStyle = p.hue;
+        g.fillText(t, x, y - 16);
+        g.fillStyle = '#0a0809';
+        g.fillRect(x - 33, y - 4, 66, 9);
+        g.fillStyle = p.hue;
+        g.fillRect(x - 30, y - 1, Math.round(60 * clamp(p.lifted || 0)), 3);
+        continue;
+      }
+      // An arrow of three steps over the head, and the life under it.
+      for (const [d, c] of [
+        [3, '#0a0809'],
+        [0, p.hue],
+      ])
+        for (let i = 0; i < 3; i++) {
+          g.fillStyle = c;
+          g.fillRect(x - 9 + i * 3 - d, y - 12 + i * 3 - d, 18 - i * 6 + d * 2, 3 + d * 2);
+        }
     }
   }
   orbs(g, dt, p) {
@@ -856,14 +1040,13 @@ export class UI {
       }
       g.globalAlpha = 1;
     }
-    fl(100, p.flasks[0], '#d8443a', '1');
-    fl(innerWidth - 100, p.flasks[1], '#4478e0', '2');
+    fl(100, p.flasks[0], '#d8443a', G.pads.key('life'));
+    fl(innerWidth - 100, p.flasks[1], '#4478e0', G.pads.key('mana'));
   }
   /** Points to the next goal when it is off the screen. */
-  arrow(g, p) {
-    if (G.world.type !== 'zone' || !p.ch.run) return;
-    const run = p.ch.run,
-      l = run.lit.length >= 3 ? [G.world.gate] : G.game.shrines.filter((s) => !s.lit);
+  arrow(g, p, run) {
+    if (G.world.type !== 'zone' || !run) return;
+    const l = run.lit.length >= 3 ? [G.world.gate] : G.game.shrines.filter((s) => !s.lit);
     let t = null;
     for (const s of l) if (!t || dist(s, p) < dist(t, p)) t = s;
     if (!t || dist(t, p) < 14) return;
@@ -889,7 +1072,7 @@ export class UI {
     g.fill();
     g.restore();
   }
-  minimap(p) {
+  minimap(p, run) {
     const c = this.mini,
       big = this.big,
       S = big ? 560 : 190;
@@ -932,9 +1115,9 @@ export class UI {
     // Places worth a visit, once you have come near.
     if (w.type === 'zone')
       for (const s of G.game.spots) if (s.place && !s.done && w.seen[Math.floor(s.z / 2) * w.n + Math.floor(s.x / 2)]) dot(s.x, s.z, 3.4, '#7fb4c8');
-    if (w.type === 'zone') dot(w.gate.x, w.gate.z, 5.5, p.ch.run?.lit.length >= 3 ? '#b088ff' : '#4b4560');
+    if (w.type === 'zone') dot(w.gate.x, w.gate.z, 5.5, run?.lit.length >= 3 ? '#b088ff' : '#4b4560');
     if (w.type === 'camp') for (const s of G.game.spots) dot(s.x, s.z, 4, '#ffb65c');
-    dot(p.x, p.z, 4, '#ffffff');
+    for (const q of G.players) dot(q.x, q.z, 4, several() ? q.hue : '#ffffff');
     g.restore();
     g.strokeStyle = '#8d7443';
     g.lineWidth = 5;

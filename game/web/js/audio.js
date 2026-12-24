@@ -52,8 +52,8 @@ export class Audio {
   /** Volume and side for a place in the world. */
   at(x, z) {
     if (x == null || !G.player) return [1, 0];
-    const dx = x - G.player.x,
-      dz = z - G.player.z,
+    const dx = x - G.mid.x,
+      dz = z - G.mid.z,
       d = Math.hypot(dx, dz);
     return [clamp(1.15 - d / 24), clamp((dx * 0.7 - dz * 0.7) / 16, -0.8, 0.8)];
   }
@@ -362,8 +362,7 @@ export class Audio {
     this.band.play(this.mood || 'camp');
     let near = 0;
     if (G.player && !G.player.dead)
-      for (const f of G.foes)
-        if (!f.gone && f.woke && !f.coming && Math.hypot(f.x - G.player.x, f.z - G.player.z) < 15) near += f.elite === 2 ? 3 : 1;
+      for (const f of G.foes) if (!f.gone && f.woke && !f.coming && Math.hypot(f.x - G.mid.x, f.z - G.mid.z) < 15) near += f.elite === 2 ? 3 : 1;
     this.band.run(c.currentTime + 0.9, clamp(near / 6), this.boss);
   }
 }

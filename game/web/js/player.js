@@ -1,14 +1,19 @@
 import { G, R, TAU, angDiff, angTo, clamp, col, damp, dampAng, dist } from './util.js';
 import { after, blast, foesIn, hurt, inCone, roll } from './combat.js';
-import { CLASSES, foeDmg, pointsFor, sheet, xpFor, MAX_LEVEL } from './data.js';
+import { CLASSES, foeDmg, foeLife, pointsFor, sheet, xpFor, MAX_LEVEL } from './data.js';
 import { SKILLS } from './skills.js';
 import { motion } from './moves.js';
 import { GLOW } from './particles.js';
+import { SEAT_HUE, several } from './party.js';
 
 export class Player {
-  constructor(ch) {
+  /** seat: the place on the screen, 0 for the host. input: what steers this one. */
+  constructor(ch, seat = 0, input = G.input) {
     Object.assign(this, {
       ch,
+      seat,
+      input,
+      hero: true,
       x: 0,
       z: 0,
       y: 0,
@@ -44,10 +49,23 @@ export class Player {
   refresh() {
     const a = this.sheet?.life;
     this.sheet = sheet(this.ch);
-    G.rigs?.dress('me', this.ch.cls, this.ch.eq);
+    G.rigs?.dress('me' + this.seat, this.ch.cls, this.ch.eq);
     if (a) this.hp = clamp((this.hp * this.sheet.life) / a, 1, this.sheet.life);
     this.mana = Math.min(this.mana ?? 0, this.sheet.mana);
     this.ward = Math.min(this.ward ?? 0, this.sheet.ward);
+  }
+  get hue() {
+    return SEAT_HUE[this.seat];
+  }
+  /** Friends far below the host's level hit as hard as the host's level asks for, and are
+   * hurt as little, so that everybody can come along. */
+  get lift() {
+    return this.lent(foeLife);
+  }
+  lent(f) {
+    const h = G.players[0],
+      to = h && h !== this ? Math.min(h.ch.lvl, G.game.level) : 0;
+    return to > this.ch.lvl ? f(to) / f(this.ch.lvl) : 1;
   }
   get cls() {
     return CLASSES[this.ch.cls];
@@ -108,7 +126,7 @@ export class Player {
     else this.mana -= cost;
     if (s.cd) this.cds[k] = this.cdOf(k);
     if (s.cost) this.skillCount();
-    const a = G.input.aim;
+    const a = this.input.aim;
     this.rot = Math.atan2(a.x - this.x, a.z - this.z);
     this.now = {
       k,
@@ -136,7 +154,7 @@ export class Player {
     if (f.has('echo') && this.casts % 4 === 0) this.echo = true;
   }
   aimFor(s) {
-    const a = G.input.aim,
+    const a = this.input.aim,
       d = dist(this, a),
       m = s.range || 99,
       k = d > m ? m / d : 1;
@@ -144,7 +162,7 @@ export class Player {
   }
   roll() {
     if (this.dead || this.lock > 0 || this.dash || this.rollT > 0 || this.rollCd > 0 || this.rolls < 1) return;
-    const i = G.input,
+    const i = this.input,
       m = Math.hypot(i.mx, i.mz);
     this.now = null;
     this.act = null;
@@ -189,12 +207,12 @@ export class Player {
     if (this.safe > 0) return;
     const s = this.sheet,
       f = s.f;
-    let v = dmg * R.range(0.9, 1.1);
+    let v = (dmg * R.range(0.9, 1.1)) / this.lent(foeDmg);
     v *= type === 'phys' ? 1 - Math.min(0.75, s.armour / (s.armour + 9 * v + 20)) : 1 - (s.res[type] || 0) / 100;
     if (f.has('r:isa') && Math.hypot(this.vx, this.vz) < 0.6 && !this.dash) v *= 0.75;
     if (f.has('z:blot') && this.hp < s.life * 0.25) v *= 0.75;
     if (f.has('flesh')) {
-      const l = G.minions.filter((m) => m.raised);
+      const l = G.minions.filter((m) => m.raised && m.by === this);
       if (l.length) {
         const q = v * 0.35;
         v -= q;
@@ -238,10 +256,13 @@ export class Player {
     const big = full / s.life;
     if (!o.tick) {
       this.flash = 0.9;
-      G.gfx.hurt = Math.min(1, 0.25 + big * 3);
-      G.gfx.shake(0.12 + big * 1.5);
+      // The whole screen is shared, so one of several being hit moves it less.
+      const k = several() ? 0.45 : 1;
+      G.gfx.hurt = Math.max(G.gfx.hurt * (k < 1), Math.min(1, 0.25 + big * 3) * k);
+      G.gfx.shake((0.12 + big * 1.5) * k);
+      G.pads.rumble(this, 0.25 + big * 2.5, 0.5, 130 + big * 500);
       G.fx.spray(this.x, 1.1, this.z, src ? angTo(src, this) : 0, 'blood', 8, 6);
-      if (big > 0.2) G.stop = Math.max(G.stop, 0.05);
+      if (big > 0.2 && k === 1) G.stop = Math.max(G.stop, 0.05);
       G.audio.hit('phys', this.x, this.z);
     } else {
       this.flash = 0.35;
@@ -271,7 +292,12 @@ export class Player {
     this.shell = null;
     this.rite = null;
     G.audio.roar(0.4);
-    G.game.died(src);
+    this.src = src;
+    // Never out of reach of a friend, wherever a leap would have ended.
+    Object.assign(this, (({ x, z }) => ({ x, z }))(G.world.near(this.x, this.z, 6)));
+    this.lifted = 0;
+    G.pads.rumble(this, 1, 1, 500);
+    G.game.died(this, src);
   }
 
   xp(v) {
@@ -297,7 +323,7 @@ export class Player {
           f.kz += Math.cos(n) * 9;
         }
       });
-      G.ui.leveled(c.lvl, pointsFor(c) - (c.nodes.length - 1));
+      G.ui.leveled(c.lvl, pointsFor(c) - (c.nodes.length - 1), this);
       G.game.save();
     }
   }
@@ -310,7 +336,7 @@ export class Player {
     if (this.run > 0.2 && !(this.rollT > 0) && w0 * Math.sin(this.walk) < 0) G.audio.step_(R.range(0.8, 1.2));
   }
   live(dt) {
-    const i = G.input,
+    const i = this.input,
       s = this.sheet;
     this.clock += dt;
     this.flash = damp(this.flash, 0, 10, dt);
@@ -340,7 +366,6 @@ export class Player {
       this.mana = Math.min(s.mana, this.mana + h);
     }
     if ((this.wardT = (this.wardT || 0) - dt) <= 0 && this.ward < s.ward) this.ward = Math.min(s.ward, this.ward + s.ward * 0.22 * dt);
-    G.gfx.low = clamp(1 - this.hp / s.life / 0.33);
     let mx = i.mx,
       mz = i.mz,
       v = s.move * (this.chill > 0 ? 0.75 : 1) * (this.rite ? 1.15 : 1);
@@ -422,7 +447,7 @@ export class Player {
       if (!n.did && n.t >= h) {
         n.did = true;
         const a = this.aimFor(n.s);
-        if (Math.hypot(a.x - this.x, a.z - this.z) > 0.05) this.rot = Math.atan2(G.input.aim.x - this.x, G.input.aim.z - this.z);
+        if (Math.hypot(a.x - this.x, a.z - this.z) > 0.05) this.rot = Math.atan2(this.input.aim.x - this.x, this.input.aim.z - this.z);
         if (!n.s.cost) this.swing = { t: G.time };
         n.s.fire(this, a);
         if (!n.s.cost && s.f.has('z:stalker') && R() < 0.5)
@@ -484,12 +509,19 @@ export class Player {
     this.ice = damp(this.ice || 0, this.chill > 0 ? 0.35 : 0, 8, 0.016);
     this.aura = this.shell ? 1 : this.rite ? 0.6 : this.buffs.roar ? 0.5 : this.ghost > 0 && this.dodged ? 0.2 : 0;
     if (this.y > 22) return;
-    G.rigs.add('me', {
+    G.rigs.add('me' + this.seat, {
       ...this,
       act: this.act && this.act.n === 'roll' ? null : this.act,
       roll: this.rollT > 0 ? this.rollK : 0,
       dead: this.dead ? this.dead : 0,
     });
+    // One lantern throws the shadows and the wide light. Friends carry a smaller one.
+    if (this.seat) {
+      // Lights next to each other do not add up.
+      const near = Math.min(...G.players.filter((p) => p.seat < this.seat).map((p) => dist(p, this)));
+      G.gfx.light(this.x + 0.3, 2.3 + this.y, this.z + 0.3, '#ffb060', (this.dead ? 12 : 46) * clamp(near / 7, 0.05), 11);
+      return;
+    }
     G.gfx.lantern.position.set(this.x + 0.3, 2.3 + this.y, this.z + 0.3);
     G.gfx.lantern.intensity = (G.gfx.lanternI || 40) * (1 + (G.gfx.dark || 0) * 0.35) * (1 + Math.sin(this.clock * 11) * 0.03);
   }
