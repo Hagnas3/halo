@@ -608,7 +608,7 @@ G.game = {
     d.item.fresh = true;
     d.done = true;
     G.audio.drop(d.item.rar);
-    G.ui.got(d.face);
+    G.ui.got(d.face, d.item);
     if (!c.eq[d.item.slot] && (d.item.slot !== 'weapon' || d.item.cls === c.cls)) {
       this.equip(d.item, true);
     }

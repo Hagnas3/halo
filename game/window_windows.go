@@ -24,6 +24,7 @@ var (
 	dpiAware    = user32.NewProc("SetProcessDpiAwarenessContext")
 	findWindow  = user32.NewProc("FindWindowW")
 	foreground  = user32.NewProc("SetForegroundWindow")
+	allowFront  = user32.NewProc("AllowSetForegroundWindow")
 	showWindow  = user32.NewProc("ShowWindow")
 	isIconic    = user32.NewProc("IsIconic")
 	getStyle    = user32.NewProc("GetWindowLongPtrW")
@@ -39,6 +40,9 @@ type rect struct{ left, top, right, bottom int32 }
 
 func tell(text string) {
 	log.Print(text)
+	if os.Getenv("GRAVELIGHT_HOME") != "" {
+		return // a test machine, where nobody closes a message
+	}
 	t, _ := windows.UTF16PtrFromString(text)
 	c, _ := windows.UTF16PtrFromString(title)
 	windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONERROR)

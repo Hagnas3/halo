@@ -1,4 +1,6 @@
-// halo-game opens Gravelight in its own window. The game itself is in web/.
+// Gravelight opens the game in its own window. The game itself is in web/.
+// It runs from anywhere. Halo starts it with -install, which gives it a place of
+// its own and an entry in the Start menu.
 //
 // The page is served to this PC only, at a random port and with a random key,
 // so that saves can go to a file instead of a browser's storage.
@@ -126,7 +128,33 @@ func main() {
 	dev := flag.String("dev", "", "serve this folder instead of the built-in game, without a window")
 	port := flag.Int("port", 0, "port to use")
 	check := flag.Bool("check", false, "open the window, wait until the game runs, and close it again")
+	install := flag.Bool("install", false, "install the game for this user, then open it")
+	here := flag.Bool("here", false, "open this copy without looking for a newer one")
+	remove := flag.Bool("uninstall", false, "remove the installed game, but keep the characters")
+	second := flag.Bool("clean", false, "the second half of -uninstall")
 	flag.Parse()
+	if *dev == "" {
+		os.Chdir(os.TempDir()) // a folder that a program works in can't be deleted
+	}
+	if *remove || *second {
+		do := uninstall
+		if *second {
+			do = clean
+		}
+		if err := do(); err != nil {
+			tell(err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+	if *dev == "" && !*check && !*here {
+		done, err := handover(*install)
+		if err != nil {
+			log.Print(err) // then this copy opens it
+		} else if done {
+			return
+		}
+	}
 	if err := run(*dev, *port, *check); err != nil {
 		if *check {
 			log.Print(err) // nobody is there to close a message

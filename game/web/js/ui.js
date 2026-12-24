@@ -7,6 +7,7 @@ import { BIOMES } from './world.js';
 import { TreeUI } from './treeui.js';
 import { band, bowl, flask, frames, gemIcon, icon, itemIcon, runeIcon } from './sprites.js';
 import { Save, blank } from './save.js';
+import { better, verdict } from './worth.js';
 import { SLOT_KEYS, fullscreen } from './game.js';
 
 const TYPE = {
@@ -334,13 +335,18 @@ export class UI {
     this.place(`Level ${l}`, n === 1 ? 'One point for the skill tree. Press T' : `${n} points for the skill tree. Press T`);
     this.bar();
   }
-  got(it) {
-    const e = el('div', 'got', `<img class="ico item" alt="" src="${it.pic().toDataURL()}"><span>${esc(it.name)}</span>`);
+  got(it, item) {
+    const up = item && better(item, G.player.ch),
+      e = el(
+        'div',
+        'got',
+        `<img class="ico item" alt="" src="${it.pic().toDataURL()}"><span>${esc(it.name)}${up ? '<small class="good">Better than what you wear</small>' : ''}</span>`,
+      );
     e.style.setProperty('--hue', RARITY[it.rar].c);
     const l = $('#gets');
     l.append(e);
     if (l.children.length > 5) l.firstChild.remove();
-    setTimeout(() => e.remove(), it.rar > 1 ? 5000 : 3000);
+    setTimeout(() => e.remove(), it.rar > 1 || up ? 5000 : 3000);
   }
   bossIn(b) {
     this.b = b;
@@ -477,9 +483,14 @@ export class UI {
         if (trait(cur)) rows.push([false, `<p class="bad">Loses: ${RUNE_TRAITS[cur.rune]}</p>`]);
       }
       rows.sort((x, y) => y[0] - x[0]);
-      h += `<div class="cmp"><p class="dim">If you wear it instead of ${esc(cur.name)}</p>${rows.map((x) => x[1]).join('') || '<p>Nothing changes</p>'}</div>`;
-    }
+      h += `${this.verdict(it)}<div class="cmp"><p class="dim">If you wear it instead of ${esc(cur.name)}</p>${rows.map((x) => x[1]).join('') || '<p>Nothing changes</p>'}</div>`;
+    } else if (cmp && !cur) h += this.verdict(it);
     return h;
+  }
+  /** Whether it beats what is worn. */
+  verdict(it) {
+    const v = verdict(it, G.player.ch);
+    return v ? `<div class="verdict ${v[0]}"><b>${v[1]}</b><p>${v[2]}</p></div>` : '';
   }
   uniq(it) {
     return esc(this.un?.[it.u] ?? ((this.un = Object.fromEntries(UN.map((u) => [u.id, u.text]))), this.un[it.u]) ?? '');
@@ -562,7 +573,7 @@ export class UI {
           ['Mouse', 'Aim'],
           ['Left button', 'Basic attack'],
           ['Right button, Q, E, R, F', 'Skills'],
-          ['Space', 'Dodge. Nothing can hurt you while you roll'],
+          ['Space', 'Roll. Nothing can hurt you for a moment. You have breath for two in a row'],
           ['1 and 2', 'Drink life or mana. Kills refill the flasks'],
           ['G', 'Use what is near'],
           ['I or Tab', 'Gear'],
@@ -831,6 +842,20 @@ export class UI {
       g.fillStyle = '#e0d4b6';
       g.fillText(k, x, y - 138);
     };
+    // Breath for two rolls, over the skills.
+    if (p.rolls < 2 || this.puff > 0) {
+      this.puff = p.rolls < 2 ? 1 : this.puff - 0.03;
+      g.globalAlpha = clamp(this.puff);
+      for (let i = 0; i < 2; i++) {
+        const x = innerWidth / 2 + (i ? 3 : -51),
+          k = clamp(p.rolls - i);
+        g.fillStyle = '#0c0a0b';
+        g.fillRect(x, y - 57, 48, 9);
+        g.fillStyle = k >= 1 ? '#cfc4a4' : '#7c7260';
+        g.fillRect(x + 3, y - 54, Math.round((42 * k) / 3) * 3, 3);
+      }
+      g.globalAlpha = 1;
+    }
     fl(100, p.flasks[0], '#d8443a', '1');
     fl(innerWidth - 100, p.flasks[1], '#4478e0', '2');
   }

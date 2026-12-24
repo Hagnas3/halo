@@ -1,6 +1,6 @@
 import { G, R, TAU, angTo, clamp, col, damp, dist, turnTo, lerp } from './util.js';
 import { CONE, CRACK, DISC, FROST, HOOP, LAVA, LINE, RUNE, SAFE, VOID } from './fx.js';
-import { after, allies, blast, every, hurt, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
+import { after, ahead, allies, blast, every, hurt, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
 import { Foe, appear, burning, spawn, vanish } from './foes.js';
 import { foeDmg, foeLife } from './data.js';
 
@@ -80,7 +80,7 @@ export const BOSSES = {
             b.face();
             b.anim('gore', 1.05);
             warn(
-              { kind: CONE, x: b.x, z: b.z, r: 5.4, h: 0.85, rot: b.rot, hide: true },
+              { kind: CONE, x: b.x, z: b.z, r: 5.4, h: 0.85, rot: b.rot, hide: true, track: true },
               0.6,
               () => {
                 G.fx.arc(b.x, b.z, b.rot, 5.6, 0.95, '#d8c8a0', { dir: i % 2 ? 1 : -1, y: 1.4 });
@@ -118,7 +118,7 @@ export const BOSSES = {
             G.audio.roar(0.8, b.x, b.z);
             const L = 22;
             warn(
-              { kind: LINE, x: b.x, z: b.z, r: 3, len: L, rot: b.rot, hide: true },
+              { kind: LINE, x: b.x, z: b.z, r: 3, len: L, rot: b.rot, hide: true, track: true, fly: 0.4 },
               i ? 0.7 : 0.95,
               () => {
                 b.dash = { rot: b.rot, v: 27, t: L / 27, dmg: 1.6, push: 16, dust: true, wall: i === (low ? 2 : 0) };
@@ -135,7 +135,7 @@ export const BOSSES = {
           yield 0.55;
           for (let i = 0; i < (low ? 9 : 6); i++) {
             const p = P();
-            this.root(b, p.x + p.vx * 0.35, p.z + p.vz * 0.35, 1.9);
+            this.root(b, p.x + p.vx * 0.6, p.z + p.vz * 0.6, 1.9);
             yield 0.36;
           }
           yield 0.7;
@@ -345,7 +345,7 @@ export const BOSSES = {
           });
           for (let i = 0; i < 8 && live.on; i++) {
             yield 0.6;
-            if (low && i % 2) warnDisc(P().x, P().z, 1.7, 0.9, b.dmg * 0.7, 'shadow', b, { c: '#40ffa0', shake: 0.1 });
+            if (low && i % 2) warnDisc(P().x + P().vx * 0.4, P().z + P().vz * 0.4, 1.7, 0.9, b.dmg * 0.7, 'shadow', b, { c: '#40ffa0', shake: 0.1 });
           }
           live.on = false;
           yield 0.8;
@@ -446,7 +446,7 @@ export const BOSSES = {
           b.face();
           b.anim('swing', 1.5);
           warn(
-            { kind: CONE, x: b.x, z: b.z, r: 7.5, h: 1.4, rot: b.rot, hide: true },
+            { kind: CONE, x: b.x, z: b.z, r: 7.5, h: 1.4, rot: b.rot, hide: true, track: true },
             0.78,
             () => {
               G.fx.arc(b.x, b.z, b.rot, 7.8, 1.5, '#ff8030', { y: 1.3, life: 0.4 });
@@ -1000,7 +1000,7 @@ export const BOSSES = {
             b.face();
             b.anim(i % 2 ? 'swing2' : 'swing', 0.95);
             warn(
-              { kind: CONE, x: b.x, z: b.z, r: 6, h: 1.05, rot: b.rot, hide: true },
+              { kind: CONE, x: b.x, z: b.z, r: 6, h: 1.05, rot: b.rot, hide: true, track: true },
               0.52,
               () => {
                 G.fx.arc(b.x, b.z, b.rot, 6.2, 1.15, '#ffc050', { dir: i % 2 ? -1 : 1 });
@@ -1096,7 +1096,7 @@ export const BOSSES = {
             b.face();
             b.anim('thrust', 1.1);
             warn(
-              { kind: LINE, x: b.x, z: b.z, r: 2.4, len: 15, rot: b.rot, c: '#a060ff', hide: true },
+              { kind: LINE, x: b.x, z: b.z, r: 2.4, len: 15, rot: b.rot, c: '#a060ff', hide: true, track: true, fly: 0.25 },
               0.6,
               () => {
                 b.dash = { rot: b.rot, v: 32, t: 0.42, dmg: 1.2, push: 8 };
@@ -1333,7 +1333,7 @@ export class Boss extends Foe {
     this.speed = d.speed;
   }
   face() {
-    this.rot = angTo(this, G.player);
+    this.rot = angTo(this, ahead(G.player, 0.4, 0.8));
   }
   say(t, time = 2.6) {
     G.ui.call(t, time);

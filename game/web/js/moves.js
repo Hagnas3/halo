@@ -788,7 +788,8 @@ export function biped(e, j, o = {}) {
     lf = e.lf ?? 1,
     ls = e.ls || 0,
     // A blow plants the feet, except in a charge.
-    amp = (e.amp ?? (o.stride ?? 0.75) * r) * (e.alert == null || ['rush', 'whirl'].includes(e.act?.n) ? 1 : 1 - 0.85 * taken(e)),
+    amp =
+      (e.amp ?? (o.stride ?? 0.75) * r) * (e.alert == null || ['rush', 'whirl'].includes(e.act?.n) ? 1 : 1 - 0.85 * taken(e) * (1 - (e.lunge || 0))),
     s = Math.sin(w),
     c = Math.cos(w),
     k = o.k ?? 1,

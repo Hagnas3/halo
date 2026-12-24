@@ -35,15 +35,35 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           go vet ./...
           go test ./...
-          go build -trimpath -ldflags "-s -w -H=windowsgui" -o halo-game.exe .
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o Gravelight.exe .
       - name: Open the game once
         working-directory: game
         env:
           GRAVELIGHT_DATA: ${{ runner.temp }}\gravelight
         run: |
-          $p = Start-Process .\halo-game.exe -ArgumentList '-check' -PassThru -Wait
+          $p = Start-Process .\Gravelight.exe -ArgumentList '-check' -PassThru -Wait
           Get-Content "$env:GRAVELIGHT_DATA\game.log"
           if ($p.ExitCode -ne 0) { throw 'the game did not start' }
+      - name: Install the game, open it as Halo does, and remove it
+        timeout-minutes: 5
+        working-directory: game
+        env:
+          GRAVELIGHT_DATA: ${{ runner.temp }}\gravelight-2
+          GRAVELIGHT_HOME: ${{ runner.temp }}\gravelight-home
+        run: |
+          Start-Process .\Gravelight.exe -ArgumentList '-install' -Wait:$false
+          $exe = "$env:GRAVELIGHT_HOME\Gravelight.exe"
+          for ($i = 0; $i -lt 60 -and -not ($p = Get-Process Gravelight -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'Gravelight' }); $i++) { Start-Sleep 1 }
+          Get-ChildItem $env:GRAVELIGHT_HOME
+          if (-not $p) { throw 'the installed game did not open' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:GRAVELIGHT_HOME\Gravelight.lnk").TargetPath
+          if ($link -ne $exe) { throw "the shortcut opens '$link'" }
+          $p | Stop-Process -PassThru | Wait-Process
+          Start-Sleep 1
+          Start-Process $exe -ArgumentList '-uninstall' -RedirectStandardError "$env:RUNNER_TEMP\remove.log"
+          for ($i = 0; $i -lt 30 -and (Test-Path $env:GRAVELIGHT_HOME); $i++) { Start-Sleep 1 }
+          Get-Content "$env:RUNNER_TEMP\remove.log"
+          if (Test-Path $env:GRAVELIGHT_HOME) { Get-ChildItem $env:GRAVELIGHT_HOME; throw 'the game was not removed' }
       - name: Get Flutter
         shell: bash
         run: |
@@ -67,12 +87,13 @@ jobs:
           live=$(git show "$(git ls-remote "$url" updates-windows | cut -f1)":latest.json 2>/dev/null || curl -fsS "https://raw.githubusercontent.com/${{ github.repository }}/updates-windows/latest.json" || true)
           if echo "$live" | grep -q "\"version\": \"$version\""; then echo "$version is already published"; exit 0; fi
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
-          cp host/halo-host.exe game/halo-game.exe app/build/windows/x64/runner/Release/
+          cp host/halo-host.exe game/Gravelight.exe app/build/windows/x64/runner/Release/
           (cd app/build/windows/x64/runner/Release && 7z a -bso0 "$(cygpath -w "$out")\\Halo-Windows.zip" .)
+          cp game/Gravelight.exe "$out/"
           cd "$out"
           printf '{"version": "%s", "sha256": "%s", "size": %s}\n' "$version" "$(sha256sum Halo-Windows.zip | cut -d' ' -f1)" "$(stat -c %s Halo-Windows.zip)" > latest.json
           git init -q -b updates-windows
-          git add Halo-Windows.zip latest.json
+          git add Halo-Windows.zip Gravelight.exe latest.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Halo $version for Windows"
           git push -q --force "$url" updates-windows
           echo "Published $version"
