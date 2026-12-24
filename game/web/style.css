@@ -897,41 +897,47 @@ form input::placeholder {
 .btn.arm {
   color: #ffb49c;
 }
-.pouch,
-.bits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 12px;
-}
-.bit {
-  position: relative;
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-}
-.bit .ico {
-  width: 36px;
-}
-.bit.still {
-  cursor: default;
-}
-.bit:not(.still):hover,
-.bit.on {
-  background: #d0a95c40;
-}
-.bit i {
+.cell.heap i {
   position: absolute;
-  right: 2px;
-  bottom: -3px;
+  right: 1px;
+  bottom: -2px;
   font-style: normal;
-  font-size: 17px;
+  font-size: 18px;
   text-shadow:
     0 0 3px #000,
     0 1px 0 #000,
     1px 0 0 #000,
     -1px 0 0 #000;
+}
+.cell.heap .ico {
+  width: 40px;
+}
+.cell.heap.arm i {
+  display: none;
+}
+/* A stat and its picture. */
+.si {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  image-rendering: pixelated;
+}
+.mod {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.tip p.mod + p.mod {
+  margin-top: 1px;
+}
+dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+dt .si {
+  width: 20px;
+  height: 20px;
 }
 .set {
   display: flex;
@@ -954,9 +960,6 @@ form input::placeholder {
   display: grid;
   gap: 8px;
   margin-top: 6px;
-}
-.engrave .bits {
-  margin: 0;
 }
 .sockets {
   display: flex;

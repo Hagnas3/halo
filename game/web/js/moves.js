@@ -534,8 +534,9 @@ export function motion(e, dt, kind) {
   e.sx = damp(e.sx || 0, l, 11, dt);
   e.ax = damp(e.ax || 0, clamp((e.fx - was) / dt / 6, -1, 1), 9, dt);
   const run = (e.run = Math.min(1, Math.hypot(e.fx, e.sx)));
-  if (!(e.ds < 0) && e.fx < -0.12 && -e.fx > Math.abs(e.sx) * 0.35) e.ds = -1;
-  else if (e.ds !== 1 && e.fx > 0.04) e.ds = 1;
+  const now = (e.fx + f) / 2;
+  if (!(e.ds < 0) && now < -0.12 && -now > Math.abs(e.sx) * 0.35) e.ds = -1;
+  else if (e.ds !== 1 && now > 0.04) e.ds = 1;
   e.ds ??= 1;
   const th = run > 0.05 ? Math.atan2(e.sx * e.ds, Math.max(0.0001, e.fx * e.ds)) : 0,
     hy = th * 0.55;

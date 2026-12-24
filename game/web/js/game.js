@@ -25,6 +25,8 @@ import {
   makeItem,
   runeName,
   salvage,
+  BAG,
+  give,
 } from './data.js';
 import { GLOW } from './particles.js';
 import { Save } from './save.js';
@@ -32,7 +34,6 @@ import { UI } from './ui.js';
 import { gemCanvas, heartCanvas, itemCanvas, runeStone } from './sprites.js';
 import * as T from '../lib/three.js';
 
-const BAG = 40;
 /** Name, rank and picture of anything that can lie on the ground. */
 const faceOf = ({ item, rune, gem, heart }) =>
   item
@@ -113,7 +114,12 @@ G.game = {
       }[k];
     if (!c || !t || c.tips[k]) return;
     c.tips[k] = true;
-    setTimeout(() => G.player?.ch === c && G.world.type === k && G.ui.call(t, 9), 3400);
+    const say = () => {
+      if (G.player?.ch !== c || G.world.type !== k) return;
+      if (G.ui.panel) setTimeout(say, 800);
+      else G.ui.call(t, 9);
+    };
+    setTimeout(say, 3400);
   },
   enter(biome, seed, type, at) {
     wipe();
@@ -451,21 +457,15 @@ G.game = {
       return;
     }
     if (!d.item) {
-      if (d.rune) c.runes[d.rune] = (c.runes[d.rune] || 0) + 1;
-      if (d.gem) c.gems[d.gem] = (c.gems[d.gem] || 0) + 1;
-      if (d.heart) c.hearts++;
+      const [st, k] = d.rune ? ['rune', d.rune] : d.gem ? ['gem', d.gem] : ['heart', 'heart'];
+      if (!give(c, st, k)) return this.tooFull();
+      c.inv.find((i) => i.st === st && i.k === k).fresh = true;
       d.done = true;
       G.audio.drop(d.face.rar);
       G.ui.got(d.face);
       return;
     }
-    if (c.inv.length >= BAG) {
-      if (!(this.full > G.time)) {
-        this.full = G.time + 4;
-        G.ui.call('Your bag is full. Salvage something first.', 2);
-      }
-      return;
-    }
+    if (c.inv.length >= BAG) return this.tooFull();
     c.inv.push(d.item);
     d.item.fresh = true;
     d.done = true;
@@ -474,6 +474,11 @@ G.game = {
     if (!c.eq[d.item.slot] && (d.item.slot !== 'weapon' || d.item.cls === c.cls)) {
       this.equip(d.item, true);
     }
+  },
+  tooFull() {
+    if (this.full > G.time) return;
+    this.full = G.time + 4;
+    G.ui.call('Your bag is full. Salvage something first.', 2);
   },
   equip(it, quiet) {
     const c = G.player.ch;
@@ -499,7 +504,7 @@ G.game = {
         c.inv.splice(i, 1);
         n += salvage(it);
         // Gems are never lost.
-        for (const g of it.sok || []) if (g) c.gems[g] = (c.gems[g] || 0) + 1;
+        for (const g of it.sok || []) if (g) give(c, 'gem', g, 1, true);
       }
     }
     c.embers += n;
@@ -990,4 +995,4 @@ function step(real) {
   if (dt) tick(dt, real);
   G.gfx.update(dt, real);
 }
-export { BAG, SLOTS, U, foesIn };
+export { SLOTS, U, foesIn };

@@ -2,33 +2,39 @@
 import * as T from '../lib/three.js';
 import { G, dampAng, el, esc, fmt } from './util.js';
 import { Rigs } from './rigs.js';
+import { statIcon, statRow } from './staticons.js';
 import {
+  BAG,
   CLASSES,
   CRAFT,
   GEMS,
   RARITY,
-  RUNE_LIST,
   RUNE_TRAITS,
   SLOTS,
   cutCost,
   drillCost,
+  count,
   engraveCost,
   gemKey,
   gemMod,
   gemName,
   gemOf,
+  give,
   greatRunes,
   maxSockets,
   runeMod,
   runeName,
   salvage,
+  sortBag,
+  spend,
   statLine,
 } from './data.js';
 import { band, emptyIcon, gemIcon, heartIcon, itemIcon, runeIcon } from './sprites.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const TYPE = { fire: 'Fire', cold: 'Cold', light: 'Lightning', shadow: 'Shadow' };
-export const runeText = (r, il) => (RUNE_TRAITS[r] ? RUNE_TRAITS[r] : statLine(...runeMod(r, il)));
+const runeText = (r, il) => RUNE_TRAITS[r] || statLine(...runeMod(r, il));
+export const runeLine = (r, il) => (RUNE_TRAITS[r] ? `<p class="rule">${RUNE_TRAITS[r]}</p>` : statRow(...runeMod(r, il), 'mod blue'));
 
 // The hero in the middle -----------------------------------------------------------
 const W = 104,
@@ -108,10 +114,14 @@ export function openBag(ui, mode) {
     title = { smith: 'Orla, the smith', gems: 'Dvalin, the gem cutter' }[mode] || 'Gear',
     side = (l) => l.map((s) => `<div class="wear" data-s="${s}"></div>`).join(''),
     e = ui.layer(
-      `<div class="panel wide gear${mode ? ' forging' : ''}"><header><h2>${title}</h2><p class="dim em"></p></header><img class="band" alt="" src="${band(9, 50, '#a08548')}"><div class="cols"><section class="me"><div class="body"><div>${side(['helm', 'weapon', 'gloves', 'boots'])}</div><div class="stand"><canvas class="lines"></canvas><canvas class="doll"></canvas><small class="dim try"></small></div><div>${side(['amulet', 'chest', 'ring'])}</div></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how"></p><div class="pouch"></div></section>${mode ? '<section class="forge"></section>' : ''}</div></div>`,
+      `<div class="panel wide gear${mode ? ' forging' : ''}"><header><h2>${title}</h2><p class="dim em"></p></header><img class="band" alt="" src="${band(9, 50, '#a08548')}"><div class="cols"><section class="me"><div class="body"><div>${side(['helm', 'weapon', 'gloves', 'boots'])}</div><div class="stand"><canvas class="lines"></canvas><canvas class="doll"></canvas><small class="dim try"></small></div><div>${side(['amulet', 'chest', 'ring'])}</div></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how"></p></section>${mode ? '<section class="forge"></section>' : ''}</div></div>`,
     );
   ui.x($('.panel', e));
-  $('.how', e).textContent = mode ? 'Click an item to work on it.' : 'Click to wear. Right-click twice to salvage for embers.';
+  $('.how', e).textContent =
+    {
+      smith: 'Click an item to work on it, then a rune to engrave it.',
+      gems: 'Click an item to work on it, then a gem to set it.',
+    }[mode] || 'Click to wear. Right-click twice to salvage for embers.';
   const doll = (ui.doll = new Doll($('.doll', e))),
     look = (it) => {
       const can = it && (!it.cls || it.cls === c.cls) && c.eq[it.slot] !== it;
@@ -158,11 +168,47 @@ export function openBag(ui, mode) {
     ui.hint();
     draw();
   };
-  const small = (icon, n, html, on) => {
-    const b = el('button', 'bit' + (on ? '' : ' still'), `${icon}<i>${n > 1 ? n : ''}</i>`);
-    ui.tipOn(b, html);
-    if (on) b.onclick = on;
+  /** Runes, gems and hearts: one cell for each kind, with how many there are. */
+  const heap = (it) => {
+    const [icon, hue, tip] = {
+        rune: () => [runeIcon(it.k), RARITY[greatRunes.includes(it.k) ? 3 : 1].c, () => runeTip(it.k, (mode && sel?.il) || c.lvl)],
+        gem: () => [gemIcon(it.k), GEMS[gemOf(it.k)[0]].c, () => gemTip(it.k)],
+        heart: () => [heartIcon(), RARITY[2].c, () => heartTip()],
+      }[it.st](),
+      wanted = !mode || !sel || it.st === (mode === 'gems' ? 'gem' : 'rune'),
+      b = el(
+        'button',
+        `cell heap${it.fresh ? ' fresh' : ''}${it.st === 'rune' && it.k === pick ? ' on' : ''}${wanted ? '' : ' off'}`,
+        `${icon}<i>${it.n > 1 ? it.n : ''}</i>`,
+      );
+    b.style.setProperty('--hue', hue);
+    ui.tipOn(b, tip);
     return b;
+  };
+  const use = (it) => {
+    if (it.st === 'rune' && mode === 'smith' && sel) {
+      pick = pick === it.k ? null : it.k;
+      G.audio.ui(0);
+      ui.hint();
+      return draw();
+    }
+    if (it.st === 'gem' && mode === 'gems' && sel?.sok.includes(null)) {
+      const k = it.k;
+      spend(c, 'gem', k);
+      sel.sok[sel.sok.indexOf(null)] = k;
+      G.audio.smith(true);
+      return save();
+    }
+    ui.call(
+      mode && !sel
+        ? 'Choose an item first.'
+        : {
+            rune: 'Orla, the smith at Lastlight, engraves runes.',
+            gem: 'Dvalin, the gem cutter at Lastlight, sets gems.',
+            heart: 'Orla, the smith at Lastlight, tempers magic items with it.',
+          }[it.st],
+      2.2,
+    );
   };
   const save = () => {
     G.player.refresh();
@@ -173,14 +219,19 @@ export function openBag(ui, mode) {
   };
   const pay = (v) => (c.embers -= v);
   const runeTip = (r, il) =>
-    `<div class="itemhead">${runeIcon(r)}<div><h4 style="color:${RARITY[greatRunes.includes(r) ? 3 : 1].c}">${greatRunes.includes(r) ? 'Great rune' : 'Rune'} ${runeName(r)}</h4><p class="kind">Orla engraves it into an item</p></div></div><p class="${greatRunes.includes(r) ? 'rule' : 'mod blue'}">${runeText(r, il)}</p>`;
+    `<div class="itemhead">${runeIcon(r)}<div><h4 style="color:${RARITY[greatRunes.includes(r) ? 3 : 1].c}">${greatRunes.includes(r) ? 'Great rune' : 'Rune'} ${runeName(r)}</h4><p class="kind">Orla engraves it into an item</p></div></div>${runeLine(r, il)}`;
+  const heartTip = () =>
+    `<div class="itemhead">${heartIcon()}<div><h4 style="color:${RARITY[2].c}">Boss heart</h4><p class="kind">Orla needs one to temper a magic item into a rare one</p></div></div>`;
   const gemTip = (k) =>
     `<div class="itemhead">${gemIcon(k)}<div><h4 style="color:${GEMS[gemOf(k)[0]].c}">${gemName(k)}</h4><p class="kind">Dvalin sets it into an item with a socket</p></div></div>${[
       ['In a weapon', 'weapon'],
       ['In armour', 'chest'],
       ['In a ring or amulet', 'ring'],
     ]
-      .map(([t, s]) => `<p class="mod"><span class="dim">${t}:</span> <span class="blue">${statLine(...gemMod(k, s))}</span></p>`)
+      .map(
+        ([t, s]) =>
+          `<p class="mod">${statIcon(gemMod(k, s)[0])}<span><span class="dim">${t}:</span> <span class="blue">${statLine(...gemMod(k, s))}</span></span></p>`,
+      )
       .join('')}`;
 
   const smithy = (f) => {
@@ -196,12 +247,12 @@ export function openBag(ui, mode) {
         b = el(
           'button',
           'btn work',
-          `<b>${q.name}</b><small>${q.text}</small><span>${cost} embers${h ? `, 1 boss heart (you have ${c.hearts})` : ''}</span>`,
+          `<b>${q.name}</b><small>${q.text}</small><span>${cost} embers${h ? `, 1 boss heart (you have ${count(c, 'heart', 'heart')})` : ''}</span>`,
         );
-      b.disabled = !ok || c.embers < cost || c.hearts < h;
+      b.disabled = !ok || c.embers < cost || count(c, 'heart', 'heart') < h;
       b.onclick = () => {
         pay(cost);
-        c.hearts -= h;
+        if (h) spend(c, 'heart', 'heart', h);
         q.run(sel, c.lvl);
         G.audio.smith();
         G.audio.drop(Math.min(3, sel.rar + 1));
@@ -209,25 +260,15 @@ export function openBag(ui, mode) {
       };
       f.append(b);
     }
-    const own = RUNE_LIST.filter((r) => c.runes[r] > 0),
-      box = el('div', 'engrave', '<b>Engrave a rune</b>'),
-      row = el('div', 'bits');
-    for (const r of own) {
-      const b = small(
-        runeIcon(r),
-        c.runes[r],
-        () => runeTip(r, sel.il),
-        () => {
-          pick = pick === r ? null : r;
-          G.audio.ui(0);
-          ui.hint();
-          draw();
-        },
+    const box = el('div', 'engrave', '<b>Engrave a rune</b>');
+    if (!pick)
+      box.append(
+        el(
+          'p',
+          'dim',
+          c.inv.some((i) => i.st === 'rune') ? 'Click a rune in your bag.' : 'You carry no runes yet. Braziers, leaders and bosses give them.',
+        ),
       );
-      if (pick === r) b.classList.add('on');
-      row.append(b);
-    }
-    box.append(own.length ? row : el('p', 'dim', 'You carry no runes yet. Braziers, leaders and bosses give them.'));
     if (pick) {
       const cost = engraveCost(sel),
         b = el(
@@ -238,7 +279,7 @@ export function openBag(ui, mode) {
       b.disabled = c.embers < cost || sel.rune === pick;
       b.onclick = () => {
         pay(cost);
-        c.runes[pick]--;
+        spend(c, 'rune', pick);
         sel.rune = pick;
         pick = null;
         G.audio.smith();
@@ -247,7 +288,8 @@ export function openBag(ui, mode) {
       };
       box.append(b);
     }
-    f.append(box);
+    // The rune that was just picked comes first, right under the item.
+    pick ? f.querySelector('.card').after(box) : f.append(box);
   };
   const cutter = (f) => {
     f.innerHTML = sel
@@ -261,7 +303,7 @@ export function openBag(ui, mode) {
           b.style.setProperty('--hue', GEMS[gemOf(g)[0]].c);
           ui.tipOn(b, () => gemTip(g) + '<p class="dim">Click to take it out</p>');
           b.onclick = () => {
-            c.gems[g] = (c.gems[g] || 0) + 1;
+            if (!give(c, 'gem', g)) return ui.call('Your bag is full.', 1.6);
             sel.sok[i] = null;
             G.audio.ui(2);
             save();
@@ -274,7 +316,7 @@ export function openBag(ui, mode) {
         el(
           'p',
           'dim',
-          sel.sok.includes(null) ? 'Click one of your gems to set it.' : sel.sok.length ? 'Every socket is filled.' : 'It has no socket yet.',
+          sel.sok.includes(null) ? 'Click a gem in your bag to set it.' : sel.sok.length ? 'Every socket is filled.' : 'It has no socket yet.',
         ),
       );
       if (sel.sok.length < maxSockets(sel)) {
@@ -290,7 +332,7 @@ export function openBag(ui, mode) {
         f.append(b);
       }
     }
-    const cuts = Object.keys(GEMS).flatMap((k) => [1, 2, 3, 4].map((g) => gemKey(k, g)).filter((k2) => c.gems[k2] >= 3)),
+    const cuts = Object.keys(GEMS).flatMap((k) => [1, 2, 3, 4].map((g) => gemKey(k, g)).filter((k2) => count(c, 'gem', k2) >= 3)),
       box = el('div', 'engrave', '<b>Cut gems</b><p class="dim">Three of a kind become one of the next grade.</p>');
     for (const k of cuts) {
       const [n, g] = gemOf(k),
@@ -300,8 +342,8 @@ export function openBag(ui, mode) {
       b.disabled = c.embers < cost;
       b.onclick = () => {
         pay(cost);
-        c.gems[k] -= 3;
-        c.gems[up] = (c.gems[up] || 0) + 1;
+        spend(c, 'gem', k, 3);
+        give(c, 'gem', up, 1, true);
         G.audio.smith(true);
         G.audio.drop(1);
         save();
@@ -322,7 +364,7 @@ export function openBag(ui, mode) {
       if (it && mode) b.onclick = () => choose(it);
       else if (it && s !== 'weapon')
         b.onclick = () => {
-          if (c.inv.length >= 40) return ui.call('Your bag is full.', 1.6);
+          if (c.inv.length >= BAG) return ui.call('Your bag is full.', 1.6);
           delete c.eq[s];
           c.inv.push(it);
           G.player.refresh();
@@ -333,12 +375,13 @@ export function openBag(ui, mode) {
     }
     const g = $('.grid', e);
     g.replaceChildren();
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < Math.max(BAG, c.inv.length); i++) {
       const it = c.inv[i],
-        b = cell(it);
+        b = it?.st ? heap(it) : cell(it);
       if (it) {
         b.onclick = () => {
           if (b.hold) return (b.hold = false);
+          if (it.st) return use(it);
           if (mode) return choose(it);
           if (G.game.equip(it)) {
             ui.hint();
@@ -363,52 +406,20 @@ export function openBag(ui, mode) {
       }
       g.append(b);
     }
-    // Runes, gems and hearts take no room in the bag.
-    const o = $('.pouch', e),
-      runes = RUNE_LIST.filter((r) => c.runes[r] > 0),
-      gems = Object.keys(GEMS).flatMap((k) => [5, 4, 3, 2, 1].map((n) => gemKey(k, n)).filter((k2) => c.gems[k2] > 0));
-    o.replaceChildren();
-    if (c.hearts)
-      o.append(
-        small(
-          heartIcon(),
-          c.hearts,
-          () =>
-            `<div class="itemhead">${heartIcon()}<div><h4 style="color:${RARITY[2].c}">Boss heart</h4><p class="kind">Orla needs one to temper a magic item into a rare one</p></div></div>`,
-        ),
-      );
-    for (const r of runes) o.append(small(runeIcon(r), c.runes[r], () => runeTip(r, c.lvl)));
-    for (const k of gems)
-      o.append(
-        small(
-          gemIcon(k),
-          c.gems[k],
-          () => gemTip(k),
-          mode === 'gems' && sel?.sok.includes(null)
-            ? () => {
-                c.gems[k]--;
-                sel.sok[sel.sok.indexOf(null)] = k;
-                G.audio.smith(true);
-                save();
-              }
-            : null,
-        ),
-      );
-    if (!o.children.length) o.append(el('p', 'dim', 'Runes and gems you find are kept here.'));
     const s = G.player.sheet,
       rows = [
-        ['Life', s.life],
-        ['Mana', s.mana],
-        ['Ward', s.ward],
-        ['Hit damage', s.weapon * (1 + s.s.dmg / 100) * s.more],
-        ['Critical', `${s.crit.toFixed(1)}% for ${Math.round(s.critM * 100)}%`],
-        ['Attack speed', `${Math.round(s.speed * 100)}%`],
-        ['Armour', s.armour],
-        ['Move speed', `${Math.round((s.move / 6) * 100)}%`],
-        ...Object.keys(TYPE).map((k) => [TYPE[k] + ' resistance', `${s.res[k]}%`]),
+        ['Life', s.life, 'life'],
+        ['Mana', s.mana, 'mana'],
+        ['Ward', s.ward, 'ward'],
+        ['Hit damage', s.weapon * (1 + s.s.dmg / 100) * s.more, 'dmg'],
+        ['Critical', `${s.crit.toFixed(1)}% for ${Math.round(s.critM * 100)}%`, 'crit'],
+        ['Attack speed', `${Math.round(s.speed * 100)}%`, 'speed'],
+        ['Armour', s.armour, 'armour'],
+        ['Move speed', `${Math.round((s.move / 6) * 100)}%`, 'move'],
+        ...Object.keys(TYPE).map((k) => [TYPE[k] + ' resistance', `${s.res[k]}%`, k + 'R']),
       ];
     $('.stats', e).innerHTML =
-      `<p><b>${esc(c.name)}</b>, level ${c.lvl} ${CLASSES[c.cls].name}</p><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${typeof b === 'number' ? fmt(b) : b}</dd></div>`).join('')}</dl>`;
+      `<p><b>${esc(c.name)}</b>, level ${c.lvl} ${CLASSES[c.cls].name}</p><dl>${rows.map(([a, b, i]) => `<div><dt>${statIcon(i)}${a}</dt><dd>${typeof b === 'number' ? fmt(b) : b}</dd></div>`).join('')}</dl>`;
     if (mode) (mode === 'gems' ? cutter : smithy)($('.forge', e));
     for (const it of c.inv) delete it.fresh;
     look(null);
@@ -459,7 +470,7 @@ export function openBag(ui, mode) {
       }),
   );
   $('[data-sort]', e).onclick = () => {
-    c.inv.sort((a, b) => b.rar - a.rar || a.slot.localeCompare(b.slot) || b.il - a.il);
+    sortBag(c);
     draw();
   };
 }

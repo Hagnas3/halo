@@ -1,12 +1,13 @@
 import { G, R, clamp, damp, dist, el, esc, fmt } from './util.js';
 import { CLASSES, RARITY, RUNE_TRAITS, TREE, ZONES, gemMod, itemMods, newChar, pointsFor, salvage, statLine, xpFor, MAX_LEVEL } from './data.js';
-import { openBag, runeText } from './bagui.js';
+import { openBag, runeLine } from './bagui.js';
+import { statIcon, statRow } from './staticons.js';
 import { SKILLS } from './skills.js';
 import { BIOMES } from './world.js';
 import { TreeUI } from './treeui.js';
 import { band, bowl, flask, frames, gemIcon, icon, itemIcon, runeIcon } from './sprites.js';
 import { Save, blank } from './save.js';
-import { BAG, SLOT_KEYS, fullscreen } from './game.js';
+import { SLOT_KEYS, fullscreen } from './game.js';
 
 const TYPE = {
   phys: ['Physical', '#ead8c0'],
@@ -439,30 +440,32 @@ export class UI {
     const c = G.player.ch,
       cur = cmp && c.eq[it.slot];
     let h = `<div class="itemhead">${itemIcon(it)}<div><h4 style="color:${RARITY[it.rar].c}">${esc(it.name)}</h4><p class="kind">${RARITY[it.rar].n} ${esc(it.base)}, level ${it.il}</p></div></div>`;
-    if (it.dmg) h += `<p class="mod"><b>${it.dmg}</b> weapon damage</p>`;
+    if (it.dmg) h += `<p class="mod">${statIcon('wdmg')}<span><b>${it.dmg}</b> weapon damage</span></p>`;
     if (it.cls && it.cls !== c.cls) h += `<p class="bad">Only for the ${CLASSES[it.cls].name}</p>`;
-    if (it.imp) h += `<p class="mod">${statLine(...it.imp)}</p>`;
+    if (it.imp) h += statRow(...it.imp);
     h += Object.entries(it.mods)
-      .map(([k, v]) => `<p class="mod blue">${statLine(k, v)}</p>`)
+      .map(([k, v]) => statRow(k, v, 'mod blue'))
       .join('');
     if (it.f) h += `<p class="rule">${this.uniq(it)}</p>`;
-    if (it.rune)
-      h += `<div class="set">${runeIcon(it.rune)}<p class="${RUNE_TRAITS[it.rune] ? 'rule' : 'mod blue'}">${runeText(it.rune, it.il)}</p></div>`;
+    if (it.rune) h += `<div class="set">${runeIcon(it.rune)}${runeLine(it.rune, it.il)}</div>`;
     for (const g of it.sok || [])
       h += g
-        ? `<div class="set">${gemIcon(g)}<p class="mod blue">${statLine(...gemMod(g, it.slot))}</p></div>`
+        ? `<div class="set">${gemIcon(g)}${statRow(...gemMod(g, it.slot), 'mod blue')}</div>`
         : '<div class="set"><i class="hole"></i><p class="dim">Empty socket</p></div>';
     if (cur && cur !== it && (!it.cls || it.cls === c.cls)) {
       // Everything on either of the two, so that what you would lose is listed as well.
       const a = itemMods(cur),
         b = itemMods(it),
-        line = (d, t) => [d > 0, `<p class="${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '&minus;'}${t.replace(/^\+/, '')}</p>`],
+        line = (d, t, k) => [
+          d > 0,
+          `<p class="mod ${d > 0 ? 'good' : 'bad'}">${statIcon(k)}<span>${d > 0 ? '+' : '&minus;'}${t.replace(/^\+/, '')}</span></p>`,
+        ],
         rows = [],
         w = (it.dmg || 0) - (cur.dmg || 0);
-      if (w) rows.push(line(w, `${Math.abs(w)} weapon damage`));
+      if (w) rows.push(line(w, `${Math.abs(w)} weapon damage`, 'wdmg'));
       for (const k in { ...b, ...a }) {
         const d = Math.round(((b[k] || 0) - (a[k] || 0)) * 10) / 10;
-        if (d) rows.push(line(d, statLine(k, Math.abs(d))));
+        if (d) rows.push(line(d, statLine(k, Math.abs(d)), k));
       }
       if (it.f !== cur.f) {
         if (it.f) rows.push([true, `<p class="good">Gains: ${this.uniq(it)}</p>`]);
