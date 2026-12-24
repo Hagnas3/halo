@@ -280,12 +280,11 @@ G.game = {
       dead = new Set(run.dead);
     spots.forEach((s, i) => {
       const main = weighted(fauna, r),
-        size = { gnawer: [5, 8], imp: [4, 6], husk: [4, 7], brute: [1, 2], sentinel: [1, 3], worm: [1, 3], shield: [2, 3], ooze: [2, 4] }[main] || [
-          2, 4,
-        ],
+        size = FOES[main].pack ||
+          { gnawer: [5, 8], imp: [4, 6], husk: [4, 7], brute: [1, 2], sentinel: [1, 3], worm: [1, 3], shield: [2, 3], ooze: [2, 4] }[main] || [2, 4],
         n = r.int(...size),
         side = r() < 0.55 ? weighted(fauna, r) : null,
-        m = side && side !== main ? r.int(1, ['gnawer', 'husk', 'imp'].includes(side) ? 3 : 1) : 0,
+        m = side && side !== main ? r.int(1, ['gnawer', 'husk', 'imp', 'raven', 'howler', 'thrall'].includes(side) ? 3 : 1) : 0,
         tier = r(),
         pack = [];
       for (let k = 0; k < n + m; k++) {
@@ -386,7 +385,7 @@ G.game = {
     G.stats.kills++;
     c.kills++;
     if (f.id && run) run.dead.push(f.id);
-    if (f.def.name === 'heartbloom' || f.def.name === 'mirror') return;
+    if (f.called || f.def.name === 'heartbloom' || f.def.name === 'mirror') return;
     const gap = c.lvl - f.lvl,
       k = gap > 4 ? Math.max(0.08, 1 - (gap - 4) * 0.13) : 1,
       size = f.gen ? 0.4 : 1;

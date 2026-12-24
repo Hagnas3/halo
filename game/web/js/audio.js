@@ -331,6 +331,21 @@ export class Audio {
     this.hiss(b, hue === 'cold' ? 6000 : 1800, 240, 0.35, 0.6, 1.6);
     this.tone(b, 420, 60, 0.3, 0.35, 'triangle');
   }
+  /** The bell of the drowned chapel. */
+  bell(x, z) {
+    if (!this.go('bell', 0.2)) return;
+    const b = this.bus(x, z, 0.5, 0.9);
+    for (const [k, g, l] of [
+      [0.5, 0.4, 2.6],
+      [1, 0.45, 2.2],
+      [1.19, 0.3, 1.8],
+      [1.5, 0.2, 1.4],
+      [2, 0.22, 1.2],
+      [2.74, 0.1, 0.7],
+    ])
+      this.tone(b, 164 * k, 163 * k, l, g);
+    this.metal(b, 330, 0.2, 0, 0.5);
+  }
   /** Work at an anvil: engraving, tempering, setting a stone. */
   smith(fine) {
     if (!this.go('smith', 0.1)) return;
@@ -543,6 +558,128 @@ const VOICE = {
     die(b, p) {
       for (let i = 0; i < 14; i++) this.tone(b, R.range(1500, 5200) * p, R.range(1200, 3000), 0.3, 0.1, 'sine', i * 0.03);
       this.hiss(b, 6500, 2000, 0.4, 0.5, 1);
+    },
+  },
+  tusker: {
+    g: 0.55,
+    hurt(b, p, l) {
+      for (let i = 0; i < 2; i++) this.throat(b, { f: [(170 + i * 60) * p, 110 * p], len: 0.14 * l, mouth: UH, rough: 34, air: 0.4, when: i * 0.13 });
+    },
+    die(b, p) {
+      this.throat(b, { f: [420 * p, 760 * p, 510 * p, 130 * p], len: 0.85, mouth: EE, rough: 40, air: 0.3 });
+      this.tone(b, 90, 34, 0.4, 0.7, 'sine', 0.7);
+    },
+  },
+  raven: {
+    g: 0.42,
+    hurt(b, p) {
+      this.throat(b, { f: [820 * p, 640 * p], len: 0.13, mouth: AH, rough: 62, atk: 0.006, air: 0.4 });
+    },
+    die(b, p) {
+      for (let i = 0; i < 2; i++) this.throat(b, { f: [900 * p, 520 * p], len: 0.2, mouth: AH, rough: 55, when: i * 0.2, atk: 0.008, air: 0.4 });
+      this.hiss(b, 1800, 500, 0.3, 0.35, 1, 'bandpass', 0.1);
+    },
+  },
+  seer: {
+    g: 0.55,
+    wet: 0.5,
+    hurt(b, p) {
+      this.throat(b, { f: [330 * p, 410 * p, 260 * p], len: 0.3, mouth: EE, rough: 24, air: 0.4 });
+    },
+    die(b, p) {
+      this.throat(b, { f: [380 * p, 560 * p, 300 * p, 140 * p], len: 1.3, mouth: AH, rough: 18, vib: 0.03, air: 0.5 });
+      this.bones(b, 5, 500 * p, 0.5);
+    },
+  },
+  weaver: {
+    g: 0.5,
+    hurt(b, p) {
+      this.hiss(b, 4200 * p, 2400, 0.16, 0.6, 3, 'bandpass');
+      this.bones(b, 3, 1300 * p, 0.02);
+    },
+    die(b, p) {
+      this.hiss(b, 5200 * p, 700, 0.6, 0.7, 2.5, 'bandpass');
+      this.bones(b, 9, 1100 * p, 0.05, 0.03);
+      this.bubbles(b, 4, 300 * p, 0.25);
+    },
+  },
+  bellman: {
+    g: 0.5,
+    wet: 0.8,
+    hurt(b, p, l) {
+      this.throat(b, { f: [92 * p, 78 * p], len: 0.45 * l, mouth: AH, vib: 0.02, rough: 9, g: 0.5 });
+      this.metal(b, 310 * p, 0.12, 0.04, 0.8);
+    },
+    die(b, p) {
+      this.throat(b, { f: [110 * p, 98 * p, 82 * p, 44 * p], len: 1.8, mouth: AH, vib: 0.02, rough: 8, g: 0.6 });
+      for (let i = 0; i < 3; i++) this.metal(b, (240 - i * 30) * p, 0.3, 0.7 + i * 0.22, 1.6);
+    },
+  },
+  thrall: {
+    g: 0.5,
+    hurt(b, p) {
+      this.throat(b, { f: [140 * p, 100 * p], len: 0.22, mouth: UH, rough: 26, air: 0.3 });
+      this.metal(b, 700 * p, 0.12, 0.02, 0.2);
+    },
+    die(b, p) {
+      this.throat(b, { f: [150 * p, 190 * p, 70 * p], len: 0.9, mouth: AH, rough: 24, air: 0.35 });
+      this.metal(b, 480 * p, 0.3, 0.45, 0.6);
+      this.metal(b, 610 * p, 0.2, 0.62, 0.4);
+    },
+  },
+  salamander: {
+    g: 0.5,
+    hurt(b, p) {
+      this.hiss(b, 900 * p, 2600, 0.25, 0.6, 1.6, 'bandpass', 0, 0.04);
+      this.throat(b, { f: [120 * p, 170 * p], len: 0.2, mouth: UH, rough: 30, deep: 0.6, g: 0.3 });
+    },
+    die(b, p) {
+      this.throat(b, { f: [180 * p, 260 * p, 70 * p], len: 0.9, mouth: UH, rough: 26, deep: 0.7, air: 0.6 });
+      this.hiss(b, 3000, 300, 0.9, 0.6, 0.9, 'bandpass', 0.2);
+    },
+  },
+  berserk: {
+    g: 0.55,
+    hurt(b, p, l) {
+      this.throat(b, { f: [190 * p, 150 * p], len: 0.24 * l, mouth: AH, rough: 15, air: 0.2 });
+    },
+    die(b, p) {
+      this.throat(b, { f: [210 * p, 300 * p, 220 * p, 80 * p], len: 1.1, mouth: AH, rough: 17, air: 0.3, g: 0.6 });
+    },
+  },
+  howler: {
+    g: 0.5,
+    wet: 0.6,
+    hurt(b, p) {
+      this.throat(b, { f: [420 * p, 660 * p, 380 * p], len: 0.18, mouth: EE, atk: 0.01, air: 0.15 });
+    },
+    die(b, p) {
+      this.throat(b, { f: [300 * p, 560 * p, 580 * p, 400 * p], len: 1.3, mouth: UH, vib: 0.015, atk: 0.1, air: 0.15, g: 0.55 });
+    },
+  },
+  gazer: {
+    g: 0.5,
+    wet: 0.8,
+    hurt(b, p) {
+      this.tone(b, 330 * p, 520 * p, 0.22, 0.4, 'triangle');
+      this.bubbles(b, 2, 380 * p, 0.03);
+    },
+    die(b, p) {
+      this.tone(b, 700 * p, 70, 0.9, 0.5, 'triangle');
+      this.bubbles(b, 7, 260 * p, 0.1);
+      this.hiss(b, 2400, 200, 0.5, 0.6, 0.8, 'lowpass', 0.3);
+    },
+  },
+  vigil: {
+    g: 0.45,
+    wet: 0.7,
+    hurt(b, p) {
+      this.metal(b, 390 * p, 0.25, 0, 0.5);
+      this.throat(b, { f: [120 * p, 104 * p], len: 0.3, mouth: AH, type: 'triangle', air: 0.7, g: 0.25 });
+    },
+    die(b, p) {
+      for (let i = 0; i < 5; i++) this.metal(b, (330 + i * 70) * p, 0.28 - i * 0.03, [0, 0.14, 0.24, 0.31, 0.36][i], 0.8);
+      this.throat(b, { f: [160 * p, 130 * p, 60 * p], len: 1.3, mouth: AH, type: 'triangle', air: 0.8, g: 0.35 });
     },
   },
   // The great ones.
