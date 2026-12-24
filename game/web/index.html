@@ -15,11 +15,13 @@
   <div id="corner"><button id="open-bag" title="Gear (I)">Gear</button><button id="open-tree" title="Skill tree (T)">Skills</button><button id="open-menu" title="Menu (Esc)">Menu</button></div>
   <div id="boss"><b></b><div class="hp"><i class="lag"></i><i class="fill"></i></div><div class="st"><i class="stun"></i></div></div>
   <div id="gets"></div>
+  <div id="crew"></div>
   <div id="deck"><div id="line"><span id="lvl"></span><span id="ember"></span></div><div id="slots"></div><div id="xp"><i></i></div></div>
 </div>
 <div id="place" aria-live="polite"></div>
 <div id="call" aria-live="polite"></div>
 <div id="ui"></div>
+<div id="keys"></div>
 <p id="fail" hidden></p>
 <script type="module">
   const fail = (t) => { const e = document.getElementById('fail'); e.hidden = false; e.textContent = t; };

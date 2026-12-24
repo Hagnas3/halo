@@ -162,7 +162,7 @@ export const ARTS = {
     text: 'Calls two wolves that hunt at your side for 15 seconds.',
     fire(p) {
       const more = has('m:wolves');
-      for (const w of [...G.minions]) if (w.wolf) w.fall(true);
+      for (const w of [...G.minions]) if (w.wolf && w.by === p) w.fall(true);
       for (let i = 0; i < (more ? 3 : 2); i++) {
         const a = p.rot + [1.2, -1.2, 0][i],
           q = G.world.near(p.x + Math.sin(a) * 1.8, p.z + Math.cos(a) * 1.8);
@@ -234,7 +234,7 @@ export const ARTS = {
         life: 6,
         update(dt, z) {
           const r = r0 * (more ? 1 + z.t * 0.07 : 1),
-            m = G.input.aim,
+            m = G.player.input.aim,
             d = Math.hypot(m.x - c.x, m.z - c.z);
           if (more && d > 0.2) {
             const k = Math.min(d, 4.5 * dt);
@@ -347,7 +347,7 @@ function serpent(p, rot) {
           goal = nearest(h.x, h.z, 12);
         }
       }
-      const to = goal ? angTo(h, goal) : angTo(h, G.input.aim);
+      const to = goal ? angTo(h, goal) : angTo(h, G.player.input.aim);
       h.rot = turnTo(h.rot, to + Math.sin(z.t * 7) * 0.35, 5.5 * dt);
       const v = 11 * dt;
       h.x += Math.sin(h.rot) * v;

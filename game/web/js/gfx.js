@@ -11,12 +11,14 @@ float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.;a
 /** Shared by every shader that needs them. */
 export const U = {
   uTime: { value: 0 },
-  uFocus: { value: new T.Vector3() },
-  /** Where the hero stands, for the grass that makes way. */
-  uHero: { value: new T.Vector2(1e4, 1e4) },
+  /** For up to four heroes, as many as uWho says. How far from the eye they stand. */
+  uWho: { value: 1 },
+  uDeep: { value: [0, 0, 0, 0] },
+  /** Where they stand, for the grass that makes way. */
+  uHero: { value: Array.from({ length: 4 }, () => new T.Vector2(1e4, 1e4)) },
   uCut: { value: 1 },
-  /** The clear circle around the hero: middle and radius in pixels of the land. */
-  uHole: { value: new T.Vector3() },
+  /** The clear circle around each: middle and radius in pixels of the land. */
+  uHole: { value: Array.from({ length: 4 }, () => new T.Vector3()) },
   uRim: { value: new T.Color(0.25, 0.32, 0.45) },
   uDark: { value: 0 },
   uGlow: { value: 1 },
@@ -80,7 +82,7 @@ export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float glow;varying float vGlow;varying vec3 vP;${figure ? 'attribute vec4 iFx;varying vec4 vFx;' : ''}${sway ? 'uniform float uTime;uniform vec2 uHero;' : ''}`,
+        `#include <common>\nattribute float glow;varying float vGlow;varying vec3 vP;${figure ? 'attribute vec4 iFx;varying vec4 vFx;' : ''}${sway ? 'uniform float uTime;uniform vec2 uHero[4];uniform int uWho;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -89,8 +91,9 @@ export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05
           sway
             ? `
 #ifdef USE_INSTANCING
-{vec2 at=instanceMatrix[3].xz,d=at-uHero;float h=max(position.y,0.),w=uTime*1.1+at.x*.35+at.y*.22,l=length(d);
-vec2 b=vec2(sin(w)+.5*sin(w*2.3+at.y),.6*cos(w*.8+at.x))*.07+d/max(l,.05)*smoothstep(1.35,.25,l)*.75;
+{vec2 at=instanceMatrix[3].xz;float h=max(position.y,0.),w=uTime*1.1+at.x*.35+at.y*.22;
+vec2 b=vec2(sin(w)+.5*sin(w*2.3+at.y),.6*cos(w*.8+at.x))*.07;
+for(int i=0;i<uWho;i++){vec2 d=at-uHero[i];float l=length(d);b+=d/max(l,.05)*smoothstep(1.35,.25,l)*.75;}
 transformed+=transpose(mat3(instanceMatrix))*vec3(b.x,0.,b.y)*h*min(h,1.)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);transformed.y-=h*dot(b,b)*.45;}
 #endif`
             : ''
@@ -99,12 +102,12 @@ transformed+=transpose(mat3(instanceMatrix))*vec3(b.x,0.,b.y)*h*min(h,1.)/dot(in
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim,uFocus;uniform float uTime,uCut,uGlow;uniform vec3 uHole;${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
+        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim;uniform float uDeep[4];uniform int uWho;uniform float uTime,uCut,uGlow;uniform vec3 uHole[4];${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
         `
-${cut ? 'float ring=0.;if(uCut>.5&&-vViewPosition.z-uFocus.z>1.2){float o=length(floor(gl_FragCoord.xy)-uHole.xy);if(o<uHole.z)discard;ring=step(o,uHole.z+1.);}' : ''}
+${cut ? 'float ring=0.;if(uCut>.5)for(int i=0;i<uWho;i++)if(-vViewPosition.z-uDeep[i]>1.2){float o=length(floor(gl_FragCoord.xy)-uHole[i].xy);if(o<uHole[i].z)discard;ring=max(ring,step(o,uHole[i].z+1.));}' : ''}
 ${figure ? 'float dn=vn(vP.xy*2.+vP.z*1.7)*.7+vn(vP.zy*5.)*.3;float de=vFx.z*1.15-dn;if(vFx.z>0.&&de>0.)discard;' : ''}`,
       )
       .replace(
@@ -346,8 +349,14 @@ export class Gfx {
     );
     this.camera.lookAt(this.look.x + n(4) * s * 0.4, 0.8, this.look.z + n(5) * s * 0.4);
     this.camera.updateMatrixWorld();
-    U.uHero.value.set(G.player?.x ?? 1e4, G.player?.z ?? 1e4);
-    U.uFocus.value.set(G.player?.x ?? this.look.x, 1, G.player?.z ?? this.look.z).applyMatrix4(this.camera.matrixWorldInverse);
+    const who = G.players.length ? G.players : [this.look],
+      v3 = (this._v ||= new T.Vector3());
+    U.uWho.value = who.length;
+    who.forEach((p, i) => {
+      if (G.players.length) U.uHero.value[i].set(p.x, p.z);
+      else U.uHero.value[i].set(1e4, 1e4);
+      U.uDeep.value[i] = v3.set(p.x, 1, p.z).applyMatrix4(this.camera.matrixWorldInverse).z;
+    });
     // Move the shadow in whole texels, so edges don't crawl.
     const step = (54 / this.q.sh) * 4,
       sx = Math.round(this.look.x / step) * step,
@@ -400,17 +409,17 @@ export class Gfx {
     shadows.autoUpdate = true;
     cam.layers.set(0);
     cam.setViewOffset(w, h, 0, 0, f.uWorldN.value.x, f.uWorldN.value.y);
-    // A round window around the hero through whatever stands in front, in whole pixels.
-    const c = this._c || (this._c = new T.Vector3()),
-      hole = U.uHole.value;
-    c.set(G.player?.x ?? this.look.x, 1, G.player?.z ?? this.look.z);
-    const far = -U.uFocus.value.z || 1;
-    c.project(cam);
-    hole.set(
-      Math.round((c.x / 2 + 0.5) * f.uWorldR.value.x),
-      Math.round((c.y / 2 + 0.5) * f.uWorldR.value.y),
-      Math.round(((3.1 / (Math.tan((cam.fov * Math.PI) / 360) * far)) * h * f.uWorldR.value.y) / f.uWorldN.value.y / 2),
-    );
+    // A round window around every hero through whatever stands in front, in whole pixels.
+    const c = this._c || (this._c = new T.Vector3());
+    (G.players.length ? G.players : [this.look]).forEach((p, i) => {
+      const far = -U.uDeep.value[i] || 1;
+      c.set(p.x, 1, p.z).project(cam);
+      U.uHole.value[i].set(
+        Math.round((c.x / 2 + 0.5) * f.uWorldR.value.x),
+        Math.round((c.y / 2 + 0.5) * f.uWorldR.value.y),
+        Math.round(((3.1 / (Math.tan((cam.fov * Math.PI) / 360) * far)) * h * f.uWorldR.value.y) / f.uWorldN.value.y / 2),
+      );
+    });
     r.setRenderTarget(this.world);
     r.setClearColor(this.sky, 1);
     r.clear();

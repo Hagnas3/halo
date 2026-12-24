@@ -1,12 +1,13 @@
 import { G, R, TAU, angDiff, angTo, clamp, col, damp, dist, turnTo } from './util.js';
 import { BLOOD, CONE, DISC, HUE, LINE } from './fx.js';
 import { FLAME, GLOW, SMOKE } from './particles.js';
+import { as, living, nearestHero } from './party.js';
 
 /** Runs fn after `t` seconds of game time. Cleared when the map changes. */
-export const after = (t, fn) => G.later.push({ t, fn });
+export const after = (t, fn) => G.later.push({ t, fn, by: G.player });
 /** Something that lasts: update(dt, zone) each frame, end(zone) when over. */
 export const zone = (z) => {
-  G.zones.push(Object.assign(z, { t: 0 }));
+  G.zones.push(Object.assign(z, { t: 0, by: G.player }));
   return z;
 };
 export const foesIn = (x, z, r) => G.foes.filter((f) => !f.gone && !f.away && Math.hypot(f.x - x, f.z - z) < r + f.r);
@@ -23,7 +24,7 @@ export const nearest = (x, z, r, not) => {
     }
   return b;
 };
-export const allies = () => (G.player.dead ? G.minions : [G.player, ...G.minions]);
+export const allies = () => [...living(), ...G.minions];
 
 /** The player's hit: weapon damage times `mult`, with everything that raises it. */
 export function roll(mult, type, o = {}) {
@@ -45,6 +46,7 @@ export function hurt(f, dmg, type, o = {}) {
   const p = G.player,
     s = p.sheet,
     own = !o.foe;
+  if (own) f.by = p;
   if (f.immune) {
     if (R() < 0.3) G.ui.float(f.x, f.top, f.z, 'Immune', '#a0a8b0', 13);
     return 0;
@@ -73,6 +75,8 @@ export function hurt(f, dmg, type, o = {}) {
     G.audio.hit('block', f.x, f.z);
     if (R() < 0.5) G.ui.float(f.x, f.top, f.z, 'Parried', '#c0c8d0', 13);
   }
+  // Somebody far below the host fights with borrowed strength.
+  if (own) v *= p.lift;
   if (own && !o.dot && !o.minion) {
     crit = o.crit || p.sure || R() * 100 < s.crit + (o.critUp || 0);
     if (crit) {
@@ -148,7 +152,7 @@ export function hurt(f, dmg, type, o = {}) {
     ail(f, type, v, o.ail ?? 1);
     if (own && s.f.has('rime') && type !== 'cold') f.chill = Math.max(f.chill || 0, 2);
     if (own) {
-      if (s.leech) p.heal((v * s.leech) / 100, true);
+      if (s.leech) p.heal((v * s.leech) / 100 / p.lift, true);
       if (crit && s.f.has('roots') && !p.rootAt) {
         p.rootAt = 0.35;
         for (let i = 0; i < 5; i++) G.fx.spike('root', f.x + R.range(-1, 1), f.z + R.range(-1, 1), { s: R.range(0.8, 1.3), delay: i * 0.03 });
@@ -275,7 +279,7 @@ export function ahead(t, time, k = 1) {
 
 // Damage to the player and minions ----------------------------------------------
 export function strike(t, dmg, type, src, o = {}) {
-  if (t === G.player) return t.struck(dmg, type, src, o);
+  if (t.hero) return as(t, () => t.struck(dmg, type, src, o));
   if (t.gone) return;
   t.hp -= dmg * 0.6;
   t.flash = 0.8;
@@ -366,7 +370,22 @@ export const warnDisc = (x, z, r, time, dmg, type, src, o = {}) =>
 // Things that fly -------------------------------------------------------------
 /** o: rig x z y rot v r life team dmg type pierce home trail hit(target) end() spin */
 export function shoot(o) {
-  const s = { y: 1.1, scale: 1, r: 0.3, life: 2, team: 1, pierce: 0, turn: 0, t: 0, hits: new Set(), clock: R() * 9, seed: 0, trailT: 0, ...o };
+  const s = {
+    y: 1.1,
+    scale: 1,
+    r: 0.3,
+    life: 2,
+    team: 1,
+    pierce: 0,
+    turn: 0,
+    t: 0,
+    hits: new Set(),
+    clock: R() * 9,
+    seed: 0,
+    trailT: 0,
+    by: G.player,
+    ...o,
+  };
   s.vx = Math.sin(s.rot) * s.v;
   s.vz = Math.cos(s.rot) * s.v;
   G.shots.push(s);
@@ -398,11 +417,12 @@ export function updateShots(dt) {
   for (let i = G.shots.length - 1; i >= 0; i--) {
     const s = G.shots[i];
     if (!s) continue;
+    G.player = s.by || G.player;
     s.t += dt;
     s.clock += dt;
     let off = s.t > s.life;
     if (s.home && s.t > 0.15) {
-      const t = s.team ? nearest(s.x, s.z, 11, s.hits) : G.player;
+      const t = s.team ? nearest(s.x, s.z, 11, s.hits) : G.player.dead ? nearestHero(s) : G.player;
       if (t) {
         s.rot = turnTo(s.rot, angTo(s, t), s.home * dt);
         s.vx = Math.sin(s.rot) * s.v;
@@ -427,8 +447,8 @@ export function updateShots(dt) {
       const l = s.team ? G.foes : allies();
       for (const t of l) {
         if (t.gone || t.away || s.hits.has(t) || Math.hypot(t.x - s.x, t.z - s.z) > s.r + t.r) continue;
-        if (!s.team && t === G.player && t.ghost > 0) {
-          t.nearMiss?.();
+        if (!s.team && t.hero && t.ghost > 0) {
+          as(t, () => t.nearMiss());
           continue;
         }
         s.hits.add(t);
@@ -454,11 +474,13 @@ export function updateZones(dt) {
   for (let i = G.later.length - 1; i >= 0; i--)
     if (G.later[i] && (G.later[i].t -= dt) <= 0) {
       const [l] = G.later.splice(i, 1);
+      G.player = l.by || G.player;
       l.fn();
     }
   for (let i = G.zones.length - 1; i >= 0; i--) {
     const z = G.zones[i];
     if (!z) continue;
+    G.player = z.by || G.player;
     z.t += dt;
     z.update?.(dt, z);
     if (z.t >= z.life || z.off) {

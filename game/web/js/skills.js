@@ -579,7 +579,7 @@ export const SKILLS = {
       zone({
         life: 5,
         update(dt, z) {
-          const m = G.input.aim,
+          const m = G.player.input.aim,
             d = Math.hypot(m.x - c.x, m.z - c.z),
             k = Math.min(d, 9 * dt);
           if (d > 0.1) {
@@ -807,11 +807,11 @@ export const SKILLS = {
           c.used = true;
           c.f.quick = true;
         }
-        const mine = G.minions.filter((m) => m.raised);
+        const mine = G.minions.filter((m) => m.raised && m.by === p);
         if (mine.length >= max) mine[0].fall(true);
         G.fx.mark({ x: c.x, z: c.z, r: 1.4, kind: RUNE, life: 1.1, c: '#a050ff', k: 2 });
         G.fx.flames(c.x, 0.1, c.z, 0.7, 12, 'shadow', 1.1, 3);
-        const n = G.minions.filter((m) => m.raised).length;
+        const n = G.minions.filter((m) => m.raised && m.by === p).length;
         G.minions.push(new Minion(c.x, c.z, ar && n % 2 === 1));
       }
     },

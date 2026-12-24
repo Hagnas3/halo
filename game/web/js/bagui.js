@@ -122,7 +122,8 @@ export function openBag(ui, mode) {
     {
       smith: 'Click an item to work on it, then a rune to engrave it.',
       gems: 'Click an item to work on it, then a gem to set it.',
-    }[mode] || 'Click to wear. Right-click twice to salvage for embers. A green arrow marks what is better for you than what you wear.';
+    }[mode] ||
+    `${G.pads.on(G.player) ? `Press ${G.pads.key('use')} to wear, and ${G.pads.key('second')} twice to salvage for embers.` : 'Click to wear. Right-click twice to salvage for embers.'} A green arrow marks what is better for you than what you wear.`;
   const doll = (ui.doll = new Doll($('.doll', e))),
     look = (it) => {
       const can = it && (!it.cls || it.cls === c.cls) && c.eq[it.slot] !== it;

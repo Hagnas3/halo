@@ -32,6 +32,8 @@ import { GLOW } from './particles.js';
 import { Save } from './save.js';
 import { UI } from './ui.js';
 import { gemCanvas, heartCanvas, itemCanvas, runeStone } from './sprites.js';
+import { Pads } from './pad.js';
+import { SEATS, allDown, as, leash, living, middle, nearestHero, several, tougher } from './party.js';
 import * as T from '../lib/three.js';
 
 /** What the old stones say. */
@@ -112,10 +114,11 @@ const PLACES = {
     key: 'Light it and rest',
     after: lit,
     use(s) {
-      const p = G.player;
-      p.flasks = [3, 3];
-      p.hp = p.sheet.life;
-      p.mana = p.sheet.mana;
+      for (const p of living()) {
+        p.flasks = [3, 3];
+        p.hp = p.sheet.life;
+        p.mana = p.sheet.mana;
+      }
       lit(s);
       G.fx.embers(s.x, 0.4, s.z, 0.5, 40, 'fire', 4);
       G.audio.chime(3);
@@ -126,7 +129,7 @@ const PLACES = {
     name: { any: 'Old well', cinder: 'Warm well', pale: 'Well that never froze' },
     key: 'Fill your flasks',
     use(s) {
-      G.player.flasks = [3, 3];
+      for (const p of living()) p.flasks = [3, 3];
       G.fx.burst(s.x, 1, s.z, 'cold', 14, 3);
       G.audio.chime(2);
       G.ui.call('Cold, clear water. Your flasks are full.');
@@ -136,7 +139,7 @@ const PLACES = {
     name: { any: 'Runestone' },
     key: 'Read it',
     use(s, run) {
-      G.player.buffs.saga = 90;
+      for (const p of living()) p.buffs.saga = 90;
       G.fx.explode(s.x, s.z, 2.4, 'holy', { shake: 0.05 });
       G.audio.chime(1);
       G.ui.call(`\u201c${VERSES[(run.seed + run.lvl) % VERSES.length]}\u201d`, 7);
@@ -194,7 +197,7 @@ const wipe = () => {
   });
 };
 wipe();
-Object.assign(G, { time: 0, stop: 0, slowFor: 0, frame: 0, state: 'title', player: null });
+Object.assign(G, { time: 0, stop: 0, slowFor: 0, frame: 0, state: 'title', player: null, players: [], mid: { x: 0, z: 0 } });
 G.input = { mx: 0, mz: 0, aim: { x: 0, z: 0 }, nx: 0, ny: 0, down: {}, held: new Set() };
 
 G.game = {
@@ -219,8 +222,12 @@ G.game = {
     const c = G.player?.ch,
       k = G.world.type,
       t = {
-        camp: 'Move with W A S D. Walk to the blue Waygate and press G.',
-        zone: 'Attack with the left mouse button and dodge with Space. Light three braziers to open the way to the boss.',
+        camp: G.pads.on(G.player)
+          ? `Move with the left stick. Walk to the blue Waygate and press ${G.pads.key('use')}.`
+          : 'Move with W A S D. Walk to the blue Waygate and press G.',
+        zone: G.pads.on(G.player)
+          ? `Aim with the right stick, attack with ${G.pads.key(0)} and dodge with ${G.pads.key('roll')}. Light three braziers to open the way to the boss.`
+          : 'Attack with the left mouse button and dodge with Space. Light three braziers to open the way to the boss.',
         arena: 'Coloured ground is about to hurt. Step out of it, or dodge through.',
       }[k];
     if (!c || !t || c.tips[k]) return;
@@ -242,50 +249,138 @@ G.game = {
     G.audio.boss = false;
     this.boss = null;
     this.spots = [];
-    const p = G.player;
-    Object.assign(p, {
-      x: (at || G.world.start).x,
-      z: (at || G.world.start).z,
-      dead: 0,
-      y: 0,
-      now: null,
-      act: null,
-      dash: null,
-      rollT: 0,
-      lock: 0,
-      sky: null,
-      shell: null,
-      buffs: {},
-      px: 0,
-      pz: 0,
-      safe: 1.5,
-      chill: 0,
-      heals: 0,
-      fills: 0,
-    });
-    G.gfx.focus.set(p.x, 0, p.z);
+    for (const p of G.players)
+      Object.assign(p, {
+        dead: 0,
+        y: 0,
+        now: null,
+        act: null,
+        dash: null,
+        rollT: 0,
+        lock: 0,
+        sky: null,
+        shell: null,
+        buffs: {},
+        px: 0,
+        pz: 0,
+        safe: 1.5,
+        chill: 0,
+        heals: 0,
+        fills: 0,
+        spot: null,
+      });
+    this.gather(at || G.world.start);
     this.level = 1;
   },
-  camp() {
-    return this.travel(() => {
-      this.enter('camp', 11, 'camp');
-      const w = G.world,
-        p = G.player;
+  /** Everybody to one place, next to each other. */
+  gather(at) {
+    G.players.forEach((p, i) => {
+      const a = Math.PI * 0.75 + (i * TAU) / 3,
+        q = i ? G.world.near(at.x + Math.cos(a) * 1.5, at.z + Math.sin(a) * 1.5, 3) : at;
+      p.x = q.x;
+      p.z = q.z;
+    });
+    G.gfx.focus.set(at.x, 0, at.z);
+  },
+  /** Full life, mana and flasks for everybody. */
+  restore() {
+    for (const p of G.players) {
       p.hp = p.sheet.life;
       p.mana = p.sheet.mana;
       p.ward = p.sheet.ward;
       p.flasks = [3, 3];
+    }
+  },
+
+  // Together ---------------------------------------------------------------------
+  /** `G.player` between two frames: whose window is open, or else the host. */
+  settle() {
+    G.player = (G.ui.panel && G.players.includes(G.ui.who) && G.ui.who) || G.players[0] || null;
+  },
+  /** Somebody uses what is near. */
+  use(p) {
+    const s = p.spot;
+    if (!s || p.dead || s.off?.(s)) return;
+    G.player = p;
+    s.use(s);
+    this.settle();
+  },
+  /** Changes who plays, and how much the enemies around can take. */
+  regroup(fn) {
+    const a = tougher(),
+      b = tougher(true);
+    fn();
+    for (const f of G.foes) {
+      const k = f.boss ? tougher(true) / b : tougher() / a;
+      f.hp *= k;
+      f.max *= k;
+    }
+  },
+  join(ch, input) {
+    const seat = Array.from({ length: SEATS }, (_, i) => i).find((i) => !G.players.some((p) => p.seat === i));
+    if (seat == null || G.players.some((p) => p.ch === ch)) return null;
+    ch.slots ||= ['basic'];
+    fitOut(ch);
+    const p = new Player(ch, seat, input),
+      h = nearestHero(G.players[0]) || G.players[0],
+      q = G.world.near(h.x + R.range(-1.5, 1.5), h.z + R.range(-1.5, 1.5), 3);
+    Object.assign(p, { x: q.x, z: q.z, safe: 2.5 });
+    this.regroup(() => G.players.push(p));
+    p.hp = p.sheet.life;
+    G.fx.explode(p.x, p.z, 2.6, 'holy', { shake: 0.1 });
+    G.fx.embers(p.x, 0.2, p.z, 0.8, 40, 'holy', 5);
+    G.audio.chime(3);
+    this.save();
+    return p;
+  },
+  leave(p) {
+    if (p === G.players[0] || !G.players.includes(p)) return;
+    this.save();
+    for (const m of G.minions.filter((m) => m.by === p)) m.fall(true);
+    G.fx.burst(p.x, 1, p.z, 'holy', 20, 5);
+    this.regroup(() => G.players.splice(G.players.indexOf(p), 1));
+    G.ui.crowd();
+    G.ui.call(`${p.ch.name} left.`, 2.5);
+    this.settle();
+    if (allDown() && G.ui.panel !== 'dead') this.lost(G.players[0].src);
+  },
+  /** Whoever fell gets up while a friend stands next to them, or slowly alone once it is quiet. */
+  lift(dt) {
+    if (allDown()) return;
+    for (const p of G.players) {
+      if (!p.dead) continue;
+      const n = living().filter((o) => dist(o, p) < 2.3).length,
+        calm = !G.foes.some((f) => !f.gone && (f.boss || (f.woke && !f.away)) && Math.min(dist(f, p), dist(f, G.mid)) < 20);
+      p.lifted = clamp((p.lifted || 0) + (n ? n / 2.6 : calm ? 0.1 : -0.4) * dt);
+      if (n && R() < dt * 20) G.fx.embers(p.x, 0.2, p.z, 0.6, 1, 'holy', 3);
+      if (p.lifted >= 1) this.raise(p, 0.4);
+    }
+  },
+  raise(p, k) {
+    p.dead = p.lifted = 0;
+    p.hp = p.sheet.life * k;
+    p.mana = Math.max(p.mana, p.sheet.mana * k);
+    p.safe = 2;
+    G.fx.explode(p.x, p.z, 2.4, 'holy', { shake: 0.15 });
+    G.fx.embers(p.x, 0.2, p.z, 0.8, 40, 'holy', 5);
+    G.audio.chime(4);
+  },
+  camp() {
+    return this.travel(() => {
+      this.enter('camp', 11, 'camp');
+      const w = G.world;
+      this.restore();
       this.spots = [
         { ...w.way, r: 3, name: 'The Waygate', key: 'Choose where to go', use: () => G.ui.open('map') },
         { ...w.smith, r: 2.8, name: 'Orla, the smith', key: 'Work on your gear', use: () => G.ui.open('smith') },
         { ...w.gems, r: 2.8, name: 'Dvalin, the gem cutter', key: 'Set and cut gems', use: () => G.ui.open('gems') },
         { ...w.sage, r: 2.8, name: 'Emric, keeper of the fire', key: 'Talk', use: () => G.ui.open('sage') },
       ];
-    }, ['Lastlight', G.player.ch.beacons.length ? `${G.player.ch.beacons.length} of 5 beacons burn` : 'The last fire in the world']);
+    }, ['Lastlight', G.players[0].ch.beacons.length ? `${G.players[0].ch.beacons.length} of 5 beacons burn` : 'The last fire in the world']);
   },
   /** A land to fight through. deep: how far down the endless dark. */
   zone(id, o = {}) {
-    const c = G.player.ch,
+    const c = G.players[0].ch,
       z = ZONES.find((x) => x.id === id),
       old = c.run,
       keep = o.resume && old;
@@ -347,8 +442,7 @@ G.game = {
       if (o.resume && run.lit.length) {
         const s = this.shrines[run.lit[run.lit.length - 1]],
           q = G.world.near(s.x, s.z + 3);
-        Object.assign(G.player, q);
-        G.gfx.focus.set(q.x, 0, q.z);
+        this.gather(q);
       }
     }, [run.deep ? `The Deep Dark, depth ${run.deep}` : BIOMES[run.id].name, run.deep ? BIOMES[run.id].name : `Level ${run.lvl}`]);
   },
@@ -369,7 +463,7 @@ G.game = {
   },
   /** Enemies that were lying in wait. */
   wake(s, kinds, n, lead) {
-    const run = G.player.ch.run;
+    const run = G.players[0].ch.run;
     for (let i = 0; i < n; i++)
       after(0.25 + i * 0.16, () => {
         const a = R() * TAU,
@@ -380,17 +474,13 @@ G.game = {
       });
   },
   arena() {
-    const run = G.player.ch.run;
+    const run = G.players[0].ch.run;
     return this.travel(() => {
       this.enter(run.id, run.seed + 1, 'arena');
       this.level = run.lvl;
-      const c = G.world.center,
-        p = G.player;
-      p.flasks = [3, 3];
-      p.hp = p.sheet.life;
-      p.mana = p.sheet.mana;
-      p.ward = p.sheet.ward;
-      p.safe = 3;
+      const c = G.world.center;
+      this.restore();
+      for (const p of G.players) p.safe = 3;
       const b = (this.boss = new Boss(run.boss, c.x, c.z - 5, run.lvl + (run.deep ? 1 : 0), { tough: run.deep ? 1.15 : 1 }));
       G.foes.push(b);
       G.audio.boss = true;
@@ -443,7 +533,7 @@ G.game = {
   },
   /** Lighting a brazier wakes everything around it. */
   ambush(s) {
-    const run = G.player.ch.run,
+    const run = G.players[0].ch.run,
       l = [],
       fauna = run.deep ? Object.values(FAUNA).flat() : FAUNA[run.id];
     s.busy = true;
@@ -470,10 +560,9 @@ G.game = {
       life: 1e9,
       update: (dt, z) => {
         t += dt;
-        const p = G.player;
         G.gfx.light(s.x, 2.2, s.z, '#ffb050', 20 + Math.min(40, t * 3), 12);
         G.fx.flames(s.x, 1.6, s.z, 0.3, 1, 'fire', 0.6 + Math.min(1, t / 14), 2.5);
-        if (p.dead || dist(p, s) > 26) {
+        if (!living().some((p) => dist(p, s) <= 26)) {
           s.busy = false;
           z.off = true;
           for (const f of l)
@@ -481,7 +570,7 @@ G.game = {
               f.quick = f.gone = true;
               f.goneT = 0;
             }
-          if (!p.dead) G.ui.call('The flame went out. Try again.');
+          if (!allDown()) G.ui.call('The flame went out. Try again.');
           return;
         }
         for (const f of l) if (!f.gone && !f.away && !f.coming && dist(f, s) > 24) f.jump(G.world.near(s.x + R.range(-8, 8), s.z + R.range(-8, 8)));
@@ -498,12 +587,14 @@ G.game = {
     });
   },
   light(s) {
-    const run = G.player.ch.run,
-      p = G.player;
+    const run = G.players[0].ch.run;
     s.busy = false;
     s.lit = true;
     if (!run.lit.includes(s.i)) run.lit.push(s.i);
-    p.flasks = [3, 3];
+    for (const p of G.players) {
+      if (p.dead) this.raise(p, 0.6);
+      p.flasks = [3, 3];
+    }
     G.fx.explode(s.x, s.z, 7, 'holy', { shake: 0.5 });
     G.fx.embers(s.x, 1.6, s.z, 0.8, 90, 'fire', 7);
     G.gfx.flash = 0.25;
@@ -518,25 +609,27 @@ G.game = {
 
   // Rewards ------------------------------------------------------------------------
   credit(f) {
-    const p = G.player,
-      c = p.ch,
-      run = c.run;
+    const run = G.players[0].ch.run;
     G.stats.kills++;
-    c.kills++;
+    G.player.ch.kills++;
     if (f.id && run) run.dead.push(f.id);
     if (f.called || f.def.name === 'heartbloom' || f.def.name === 'mirror') return;
-    const gap = c.lvl - f.lvl,
-      k = gap > 4 ? Math.max(0.08, 1 - (gap - 4) * 0.13) : 1,
-      size = f.gen ? 0.4 : 1;
-    p.xp(foeXp(f.lvl) * [1, 2, 6][f.elite] * (0.55 + 0.45 * f.def.life) * k * size);
-    p.flaskK += f.elite ? 3 : size;
-    if (p.flaskK >= 12) {
-      p.flaskK = 0;
-      const i = p.flasks[0] <= p.flasks[1] ? 0 : 1;
-      if (p.flasks[i] < 3) p.flasks[i]++;
-      else if (p.flasks[1 - i] < 3) p.flasks[1 - i]++;
+    const size = f.gen ? 0.4 : 1;
+    // Everybody who stands learns from it, and gets closer to a full flask.
+    for (const p of living()) {
+      const gap = p.ch.lvl - f.lvl,
+        k = gap > 4 ? Math.max(0.08, 1 - (gap - 4) * 0.13) : 1;
+      p.xp(foeXp(Math.min(f.lvl, p.ch.lvl + 5)) * [1, 2, 6][f.elite] * (0.55 + 0.45 * f.def.life) * k * size);
+      p.flaskK += f.elite ? 3 : size;
+      if (p.flaskK >= 12) {
+        p.flaskK = 0;
+        const i = p.flasks[0] <= p.flasks[1] ? 0 : 1;
+        if (p.flasks[i] < 3) p.flasks[i]++;
+        else if (p.flasks[1 - i] < 3) p.flasks[1 - i]++;
+      }
     }
-    const luck = (1 + p.sheet.s.find / 100) * size;
+    // More people, more to find.
+    const luck = (1 + G.player.sheet.s.find / 100) * size * (1 + (G.players.length - 1) * 0.5);
     if (f.elite === 2) {
       this.loot(f.x, f.z, R() < 0.55 * luck ? 1 : 0);
       if (R() < 0.35 * luck) this.loot(f.x, f.z, 0);
@@ -552,7 +645,8 @@ G.game = {
   },
   /** tier 0: common, now and then magic. 1: magic. 2: rare, which only bosses leave behind. */
   loot(x, z, tier = 0, unique) {
-    const c = G.player.ch,
+    // Often something for one of those who play.
+    const c = R.pick(G.players).ch,
       it = makeItem(this.level + (tier ? 1 : 0), {
         rar: tier || undefined,
         luck: G.player.sheet.s.find / 4,
@@ -588,7 +682,8 @@ G.game = {
   grab(d) {
     const c = G.player.ch;
     if (d.embers) {
-      c.embers += d.embers;
+      // Enough for everybody.
+      for (const p of G.players) p.ch.embers += d.embers;
       d.done = true;
       G.fx.burst(d.x, 0.6, d.z, 'fire', 6, 3);
       G.audio.ui(1);
@@ -650,9 +745,8 @@ G.game = {
     return n;
   },
   bossDown(b) {
-    const c = G.player.ch,
-      run = c.run,
-      p = G.player;
+    const c = G.players[0].ch,
+      run = c.run;
     b.deadT = 0;
     G.audio.boss = false;
     G.gfx.dark = 0;
@@ -669,7 +763,10 @@ G.game = {
     G.slowFor = 2.2;
     G.gfx.flash = 0.7;
     G.gfx.shake(1);
-    p.safe = 6;
+    for (const p of G.players) {
+      if (p.dead) this.raise(p, 0.5);
+      p.safe = 6;
+    }
     G.ui.bossOut(true);
     for (let i = 0; i < 9; i++)
       after(i * 0.2, () => {
@@ -685,16 +782,18 @@ G.game = {
         first = !run.deep && !c.beacons.includes(run.id);
       this.loot(b.x, b.z, 2);
       if (first || R() < 0.4 + run.deep * 0.01) this.loot(b.x, b.z, 2);
-      for (let i = 0; i < 2; i++) this.loot(b.x, b.z, 1);
+      // A rare one more for every friend.
+      for (let i = 1; i < G.players.length; i++) this.loot(b.x, b.z, 2);
+      for (let i = 0; i < 1 + G.players.length; i++) this.loot(b.x, b.z, 1);
       if (R() < (first ? 0.35 : 0.1 + Math.min(0.1, run.deep * 0.005))) this.loot(b.x, b.z, 0, R.pick(own));
       this.drop({ heart: true }, b.x, b.z);
       if (first || R() < 0.45) this.rune(b.x, b.z, true);
       this.rune(b.x, b.z);
       for (let i = 0; i < 2; i++) this.gem(b.x, b.z, 1);
     });
-    p.xp(foeXp(b.lvl) * 45);
-    c.kills++;
-    if (run.deep) c.deep = Math.max(c.deep, run.deep);
+    for (const p of G.players) p.xp(foeXp(Math.min(b.lvl, p.ch.lvl + 5)) * 45);
+    G.player.ch.kills++;
+    if (run.deep) for (const p of G.players) if (p.ch.beacons.length === 5) p.ch.deep = Math.max(p.ch.deep, run.deep);
     const id = run.id,
       deep = run.deep;
     let first = false;
@@ -702,6 +801,8 @@ G.game = {
       c.beacons.push(id);
       first = true;
     }
+    // It counts in a friend's own story too, if it is the next one there.
+    if (!deep) for (const p of G.players) if (ZONES[p.ch.beacons.length]?.id === id) p.ch.beacons.push(id);
     c.run = null;
     this.save();
     after(4.2, () => {
@@ -713,32 +814,40 @@ G.game = {
       G.ui.beacon(first, deep, id);
     });
   },
-  died(src) {
-    const c = G.player.ch,
-      lost = Math.round(c.xp * 0.1);
-    c.xp -= lost;
-    c.deaths++;
-    G.slowFor = 1.5;
+  died(p, src) {
+    p.ch.deaths++;
     G.gfx.shake(0.8);
+    if (!allDown()) {
+      G.ui.call(`${p.ch.name} fell. Stand next to them to lift them up.`, 4);
+      this.save();
+      return;
+    }
+    G.slowFor = 1.5;
+    this.lost(src);
+  },
+  /** Nobody stands any more. */
+  lost(src) {
+    let lost = 0;
+    for (const p of G.players) {
+      const n = Math.round(p.ch.xp * 0.1);
+      p.ch.xp -= n;
+      if (p === G.players[0]) lost = n;
+    }
     this.save();
-    setTimeout(() => G.state === 'play' && G.player.dead && G.ui.fallen(src, lost), 1700);
+    setTimeout(() => G.state === 'play' && G.players.length && allDown() && G.ui.panel !== 'dead' && G.ui.fallen(src, lost), 1700);
   },
   /** After a fall: back to the last brazier, or to the boss's door. */
   rise() {
-    const c = G.player.ch,
-      p = G.player;
+    const c = G.players[0].ch;
     G.ui.bossOut();
-    p.hp = p.sheet.life;
-    p.mana = p.sheet.mana;
-    p.ward = p.sheet.ward;
-    p.flasks = [3, 3];
+    this.restore();
     if (!c.run) return this.camp();
     return G.world.type === 'arena' ? this.arena() : this.zone(c.run.id, { resume: true });
   },
   save() {
-    const c = G.player?.ch;
-    if (c) {
-      c.seen = Date.now();
+    for (const { ch: c, seat } of G.players) {
+      // The host stays on top of the list.
+      c.seen = Date.now() - seat;
       if (!Save.data.chars.includes(c)) Save.data.chars.push(c);
     }
     Save.store();
@@ -746,15 +855,20 @@ G.game = {
   play(ch) {
     ch.slots ||= ['basic'];
     fitOut(ch);
-    G.player = new Player(ch);
+    G.players = [];
+    G.player = new Player(ch, 0, G.pads.last == null ? G.input : G.pads.input(G.pads.last));
+    G.players.push(G.player);
     G.state = 'play';
     G.ui.hud(true);
-    return this.camp();
+    const friends = G.ui.together;
+    G.ui.together = false;
+    return this.camp().then(() => friends && G.ui.openLobby());
   },
   quit() {
     this.save();
     return this.travel(() => {
       G.player = null;
+      G.players = [];
       G.state = 'title';
       G.ui.hud(false);
       this.backdrop();
@@ -815,78 +929,119 @@ function model(dt) {
     act: u < 1 ? { n: { warden: 'slam', stalker: 'bow', cinder: 'cast', grave: 'cast' }[k], t: u } : null,
   });
 }
+/** Looks at everybody at once, a bit ahead of where a single player aims. */
+function camera(host) {
+  const at = middle(),
+    f = G.gfx.focus,
+    I = host.input,
+    solo = !several(),
+    b = G.game.boss;
+  f.set(at.x, 0, at.z);
+  // Far enough away for all of them, with some room at the edges.
+  let z = solo ? 1 : Math.max(1.04, (at.w / 2 + 4.8) / 14.8, (at.h / 2 + 4.4) / 10.3);
+  if (solo) {
+    const a = I.look || I.aim,
+      lead = 0.13;
+    f.x += clamp(a.x - host.x, -9, 9) * lead;
+    f.z += clamp(a.z - host.z, -9, 9) * lead;
+  }
+  if (b && !b.gone) {
+    const far = clamp(dist(b, at) / 22),
+      k = (0.2 + far * 0.2) * (solo ? 1 : 0.6);
+    z = Math.max(1.1, z) + far * (solo ? 0.24 : 0.14);
+    f.x += (b.x - at.x) * k;
+    f.z += (b.z - at.z) * k;
+  }
+  if (!solo) {
+    // The cards of the players cover the lower edge.
+    f.x += Math.sin(G.gfx.yaw) * 1.5 * z;
+    f.z += Math.cos(G.gfx.yaw) * 1.5 * z;
+  }
+  if (!solo || (b && !b.gone)) G.gfx.zoomTo = z;
+  else if (G.world.type !== 'arena') G.gfx.zoomTo = 1;
+}
 export function tick(dt, real) {
-  const p = G.player,
-    g = G.game;
+  const g = G.game,
+    all = G.players,
+    host = all[0],
+    I = G.input,
+    far = several() ? 8 : 0;
+  g.settle();
   G.time += dt;
   G.frame++;
-  const c = p ? p : G.gfx.focus;
-  G.world.update(dt, c);
+  G.mid = host ? middle() : G.gfx.focus;
+  G.world.update(dt, G.mid, host ? (living().length ? living() : all) : [G.mid]);
   if (G.world.type === 'camp') campLife(dt);
-  if (!p) model(dt);
-  if (p) {
-    const I = G.input,
-      y = G.gfx.yaw,
+  if (!host) model(dt);
+  else {
+    const y = G.gfx.yaw,
       r = (I.down.right ? 1 : 0) - (I.down.left ? 1 : 0),
       u = (I.down.up ? 1 : 0) - (I.down.down ? 1 : 0);
     I.mx = r * Math.cos(y) - u * Math.sin(y);
     I.mz = -r * Math.sin(y) - u * Math.cos(y);
     G.gfx.pick(I.nx, I.ny, I.aim);
-    if (G.state === 'play' && !p.dead) {
-      for (let i = 0; i < 6; i++) if (I.held.has(i) && !(G.world.type === 'camp' && !I.free)) p.use(i);
+    for (const p of all) {
+      G.player = p;
+      p.wasX = p.x;
+      p.wasZ = p.z;
+      if (G.state === 'play' && !p.dead) {
+        for (let i = 0; i < 6; i++) if (p.input.held.has(i) && !(G.world.type === 'camp' && !I.free)) p.use(i);
+      }
+      p.update(dt);
     }
-    p.update(dt);
-    G.near = G.foes.filter((f) => !f.gone && Math.abs(f.x - p.x) < 24 && Math.abs(f.z - p.z) < 24);
+    if (far) leash();
+    g.lift(dt);
+    const m = G.mid;
+    G.near = G.foes.filter((f) => !f.gone && Math.abs(f.x - m.x) < 24 + far && Math.abs(f.z - m.z) < 24 + far);
     for (let i = G.foes.length - 1; i >= 0; i--) {
       const f = G.foes[i];
-      if (f.gone || f.boss || (Math.abs(f.x - p.x) < 32 && Math.abs(f.z - p.z) < 32)) {
+      if (f.gone || f.boss || (Math.abs(f.x - m.x) < 32 + far && Math.abs(f.z - m.z) < 32 + far)) {
+        // Fire and poison count for whoever hit it last.
+        G.player = all.includes(f.by) ? f.by : host;
         if (!f.update(dt)) G.foes.splice(G.foes.indexOf(f), 1);
       }
     }
-    for (const m of [...G.minions]) m.update(dt);
+    for (const s of [...G.minions]) {
+      G.player = s.by || host;
+      s.update(dt);
+    }
     updateZones(dt);
     updateShots(dt);
-    drops(dt, p);
-    p.draw();
+    G.player = host;
+    drops(dt);
+    for (const p of all) p.draw();
     for (const f of G.foes)
-      if (Math.abs(f.x - p.x) < 26 && Math.abs(f.z - p.z) < 26) {
+      if (Math.abs(f.x - m.x) < 26 + far && Math.abs(f.z - m.z) < 26 + far) {
         f.draw();
         if (f.elite === 2 && !f.gone && R() < dt * 8) G.fx.embers(f.x, 0.2, f.z, f.r, 1, 'fire', 1.6);
       }
-    for (const m of G.minions) m.draw?.();
+    for (const s of G.minions) s.draw?.();
     for (const s of G.shots) G.rigs.add(s.rig, s);
-    const lead = 0.13,
-      ax = clamp(I.aim.x - p.x, -9, 9),
-      az = clamp(I.aim.z - p.z, -9, 9);
-    G.gfx.focus.set(p.x + ax * lead, 0, p.z + az * lead);
-    if (g.boss && !g.boss.gone) {
-      const b = g.boss,
-        far = clamp(dist(b, p) / 22),
-        k = 0.2 + far * 0.2;
-      G.gfx.zoomTo = 1.1 + far * 0.24;
-      G.gfx.focus.x += (b.x - p.x) * k;
-      G.gfx.focus.z += (b.z - p.z) * k;
+    camera(host);
+    for (const p of all) {
+      p.spot = null;
+      if (!p.dead) for (const s of g.spots) if (!s.off?.(s) && dist(s, p) < s.r && (!p.spot || dist(s, p) < dist(p.spot, p))) p.spot = s;
     }
-    g.spot = null;
-    if (!p.dead) for (const s of g.spots) if (!s.off?.(s) && dist(s, p) < s.r && (!g.spot || dist(s, p) < dist(g.spot, p))) g.spot = s;
+    G.gfx.low = Math.max(...all.map((p) => (p.dead ? 0 : clamp(1 - p.hp / p.sheet.life / 0.33)))) * (far ? 0.5 : 1);
     for (const s of g.shrines || [])
-      if (s.lit && G.world.type === 'zone' && dist(s, p) < 28) {
+      if (s.lit && G.world.type === 'zone' && dist(s, m) < 28 + far) {
         G.gfx.light(s.x, 2.4, s.z, '#ffb050', 46, 14);
         if (R() < dt * 50) G.fx.flames(s.x, 1.6, s.z, 0.35, 1, 'fire', 1.7, 3.2);
         if (R() < dt * 8) G.fx.embers(s.x, 1.8, s.z, 0.3, 1, 'fire', 3);
       }
-    const run = p.ch.run,
+    const run = host.ch.run,
       w = G.world;
-    if (w.type === 'zone' && run?.lit.length >= 3 && dist(w.gate, p) < 28) {
+    if (w.type === 'zone' && run?.lit.length >= 3 && dist(w.gate, m) < 28 + far) {
       G.gfx.light(w.gate.x, 2, w.gate.z, '#a070ff', 40, 12);
       if (R() < dt * 24) G.fx.motes(w.gate.x, 1.8, w.gate.z, 1.8, 1, 'shadow');
       if (!w.gm || w.gm.t > 0.8) w.gm = G.fx.mark({ x: w.gate.x, z: w.gate.z, r: 2.2, kind: VOID, life: 1.2, c: '#a070ff', fin: 0.4, fout: 0.4 });
     }
-    if (!p.dead) p.ch.time += real;
+    for (const p of all) if (!p.dead) p.ch.time += real;
     if ((g.auto = (g.auto || 0) + real) > 20) {
       g.auto = 0;
       g.save();
     }
+    g.settle();
   }
   // A darker world, for the fights that ask for it.
   const m = G.world.b.mood,
@@ -899,34 +1054,35 @@ export function tick(dt, real) {
 function campLife(dt) {
   const w = G.world,
     c = w.center,
-    n = G.player?.ch.beacons.length ?? 2,
+    n = G.players[0]?.ch.beacons.length ?? 2,
     k = 1 + n * 0.16;
   NPCS.t += dt;
   if (R() < dt * 55 * k) G.fx.flames(c.x, 0.5, c.z, 0.5 * k, 1, 'fire', 1.15 * k, 4.4);
   if (R() < dt * 16) G.fx.embers(c.x, 0.8, c.z, 0.9, 1, 'fire', 4);
   if (R() < dt * 4) G.fx.smoke(c.x, 3.4, c.z, '#201c1a', 1, 0.7, 2.4, 2.4, 0.5);
   G.gfx.light(c.x, 2.6, c.z, '#ff8a38', 95 * k + Math.sin(NPCS.t * 9) * 7, 26);
-  const look = G.player || c,
-    stand = (rig, s, o) =>
-      G.rigs.add(rig, {
-        x: s.x + (o.dx || 0),
-        z: s.z + (o.dz || 0),
-        rot: Math.atan2(look.x - s.x, look.z - s.z),
-        clock: NPCS.t,
-        seed: o.seed,
-        walk: 0,
-        run: 0,
-        scale: o.s || 1,
-        tint: o.tint,
-        act: o.act,
-      });
+  const stand = (rig, s, o) => {
+    const look = (G.player && nearestHero(s)) || c;
+    G.rigs.add(rig, {
+      x: s.x + (o.dx || 0),
+      z: s.z + (o.dz || 0),
+      rot: Math.atan2(look.x - s.x, look.z - s.z),
+      clock: NPCS.t,
+      seed: o.seed,
+      walk: 0,
+      run: 0,
+      scale: o.s || 1,
+      tint: o.tint,
+      act: o.act,
+    });
+  };
   if (w.smith) {
     const u = (NPCS.t * 0.55) % 1;
     stand('warden', w.smith, { dx: -1.1, dz: -0.3, seed: 2, tint: [1.15, 0.8, 0.65], s: 1.02, act: { n: 'swing', t: u } });
     if (u > 0.5 && !NPCS.hit) {
       NPCS.hit = true;
       G.fx.spray(w.smith.x, 1.1, w.smith.z, R() * TAU, 'fire', 7, 4, 3);
-      if (G.player && dist(G.player, w.smith) < 9) G.audio.hit('block', w.smith.x, w.smith.z);
+      if (G.player && dist(G.mid, w.smith) < 9) G.audio.hit('block', w.smith.x, w.smith.z);
     }
     if (u < 0.5) NPCS.hit = false;
     stand('dwarf', w.gems, { dx: 0.95, dz: -0.6, seed: 6, act: { n: 'tinker', t: (NPCS.t * 0.4) % 1 } });
@@ -953,7 +1109,8 @@ function campLife(dt) {
     G.gfx.light(w.way.x, 1.8, w.way.z, '#6090ff', 20, 8);
   }
 }
-function drops(dt, p) {
+function drops(dt) {
+  const l = living();
   for (let i = G.drops.length - 1; i >= 0; i--) {
     const d = G.drops[i];
     d.t += dt;
@@ -963,15 +1120,16 @@ function drops(dt, p) {
       d.x += (d.tx - d.x) * Math.min(1, dt * 7);
       d.z += (d.tz - d.z) * Math.min(1, dt * 7);
     } else d.y = 0;
-    const e = dist(d, p),
+    const p = nearestHero(d, l) || G.mid,
+      e = dist(d, p),
       r = d.face ? d.face.rar : 0,
       c = d.embers ? '#ff9a40' : RARITY[r].c;
-    if (d.t > 0.5 && !p.dead) {
+    if (d.t > 0.5 && l.length) {
       if (e < (d.embers ? 3.2 : 1.5)) {
         if (d.embers && e > 0.6) {
           d.x += ((p.x - d.x) / e) * dt * 14;
           d.z += ((p.z - d.z) / e) * dt * 14;
-        } else G.game.grab(d);
+        } else as(p, () => G.game.grab(d));
       }
     }
     if (d.done) {
@@ -1015,7 +1173,6 @@ function drops(dt, p) {
 // Start ------------------------------------------------------------------------------
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' },
   SLOT = { KeyQ: 2, KeyE: 3, KeyR: 4, KeyF: 5 };
-export const SLOT_KEYS = ['LMB', 'RMB', 'Q', 'E', 'R', 'F'];
 function listen() {
   const I = G.input,
     live = () => G.state === 'play' && !G.ui.panel;
@@ -1036,22 +1193,30 @@ function listen() {
       return;
     }
     if (KEYS[e.code]) I.down[KEYS[e.code]] = true;
+    G.pads.keys();
     if (e.code in SLOT && live()) I.held.add(SLOT[e.code]);
     if (G.state !== 'play') return;
-    if (e.code === 'Space' && live()) G.player.roll();
-    if (e.code === 'Digit1' && live()) G.player.flask(0);
-    if (e.code === 'Digit2' && live()) G.player.flask(1);
-    if (e.code === 'KeyG' && live() && G.game.spot) G.game.spot.use(G.game.spot);
-    if (e.code === 'KeyI' || e.code === 'Tab') G.ui.toggle('bag');
-    if (e.code === 'KeyT') G.ui.toggle('tree');
+    // Whoever plays with the keyboard. Windows can always be opened and closed with it.
+    const p = G.players.find((q) => q.input === I),
+      who = p || G.players[0];
+    if (p && live()) {
+      if (e.code === 'Space') p.roll();
+      if (e.code === 'Digit1') p.flask(0);
+      if (e.code === 'Digit2') p.flask(1);
+      if (e.code === 'KeyG') G.game.use(p);
+    }
+    if (G.ui.lobby?.key(e.code)) return;
+    if (e.code === 'KeyI' || e.code === 'Tab') G.ui.toggle('bag', who);
+    if (e.code === 'KeyT') G.ui.toggle('tree', who);
     if (e.code === 'KeyM') G.ui.toggleMap();
-    if (e.code === 'Escape') G.ui.panel ? G.ui.close() : G.ui.open('menu');
+    if (e.code === 'Escape') G.ui.panel ? G.ui.close() : G.ui.open('menu', who);
   });
   addEventListener('keyup', (e) => {
     if (KEYS[e.code]) I.down[KEYS[e.code]] = false;
     if (e.code in SLOT) I.held.delete(SLOT[e.code]);
   });
   addEventListener('pointermove', (e) => {
+    G.pads.keys(Math.hypot(e.movementX, e.movementY));
     I.nx = (e.clientX / innerWidth) * 2 - 1;
     I.ny = 1 - (e.clientY / innerHeight) * 2;
   });
@@ -1059,10 +1224,9 @@ function listen() {
   cv.addEventListener('pointerdown', (e) => {
     G.audio.start();
     if (!live()) return;
-    if (G.world.type === 'camp' && G.game.spot && e.button === 0) {
-      G.game.spot.use(G.game.spot);
-      return;
-    }
+    G.pads.keys();
+    const p = G.players.find((q) => q.input === I);
+    if (G.world.type === 'camp' && p?.spot && e.button === 0) return G.game.use(p);
     if (e.button === 0) I.held.add(0);
     if (e.button === 2) I.held.add(1);
   });
@@ -1075,7 +1239,7 @@ function listen() {
   addEventListener('blur', () => {
     I.down = {};
     I.held.clear();
-    if (G.state === 'play' && !G.ui.panel && !G.player.dead && !G.test) G.ui.open('menu');
+    if (G.state === 'play' && !G.ui.panel && !G.player.dead && !G.test) G.ui.open('menu', G.players[0]);
   });
   addEventListener('pagehide', () => G.player && G.game.save());
   addEventListener('pointerdown', () => G.audio.start(), { once: true });
@@ -1098,6 +1262,7 @@ export async function boot() {
   G.fx = new Fx(G.gfx.scene);
   G.rigs = new Rigs(G.gfx.scene);
   G.world = new World(G.gfx.scene);
+  G.pads = new Pads();
   G.ui = new UI();
   G.game.backdrop();
   listen();
@@ -1107,6 +1272,7 @@ export async function boot() {
     const real = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (real <= 0) return;
+    G.pads.update(real);
     step(real);
     G.gfx.render();
     G.ui.frame(real);
