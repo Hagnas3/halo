@@ -3,26 +3,50 @@ import { G, R, TAU, clamp, col, damp, rng } from './util.js';
 import { geo } from './geo.js';
 import { NOISE, U, matter } from './gfx.js';
 import { GLOW, SMOKE, LEAF, SHARD } from './particles.js';
+import { SCENERY, PALETTE, SWAY, LOW } from './scenery.js';
+import { Paint, patches, plan, settle } from './sites.js';
 
 export const CELL = 2;
 const PI = Math.PI;
 
-/** Looks, layout and weather of each land. */
+/** Looks, layout and weather of each land. Of the props, `edge` borders the way and `deep` stands behind it. `clutter` lies about,
+ * `patch` grows close together in spots, `lone` stands in the way, `low` closes off what can be seen but not reached. */
 export const BIOMES = {
   camp: {
     name: 'Lastlight',
     kind: 0,
     layout: { w: 3, wob: 0.2 },
     props: {
+      lush: 0.5,
       edge: [
-        ['tree', 5],
-        ['rock', 3],
+        ['tree', 2],
+        ['fir', 3],
+        ['birch', 3],
+        ['oak', 1],
+        ['rock', 2],
         ['bush', 2],
       ],
-      deep: [['tree', 1]],
+      deep: [
+        ['tree', 3],
+        ['fir', 5],
+        ['oak', 1],
+        ['birch', 1],
+      ],
       clutter: [
-        ['grass', 8],
+        ['grass', 9],
+        ['tallgrass', 4],
+        ['fern', 3],
         ['shroom', 1],
+        ['capmush', 1],
+        ['yarrow', 0.5],
+      ],
+      patch: ['tallgrass', 'fern', 'bluebells', 'heather', 'yarrow', 'tallgrass', 'fern'],
+      lone: ['oak', 'birch', 'rock', 'menhir', 'stump', 'dead'],
+      low: [
+        ['rock', 2],
+        ['bush', 3],
+        ['bramble', 3],
+        ['log', 1],
       ],
     },
     mood: {
@@ -44,21 +68,46 @@ export const BIOMES = {
     kind: 0,
     layout: { w: 2.3, wob: 0.55, rooms: 'blob', grow: 0.3 },
     props: {
+      lush: 1,
       edge: [
-        ['tree', 6],
+        ['tree', 4],
+        ['oak', 2],
+        ['birch', 3],
+        ['fir', 4],
+        ['willow', 1],
+        ['dead', 2],
         ['rock', 2],
-        ['bush', 3],
+        ['bush', 2],
+        ['bramble', 2],
+        ['log', 1],
         ['stump', 1],
+        ['ruinwall', 0.35],
+        ['ruincorner', 0.15],
       ],
       deep: [
-        ['tree', 5],
-        ['rock', 1],
+        ['tree', 3],
+        ['fir', 5],
+        ['oak', 1],
+        ['birch', 1],
       ],
       clutter: [
-        ['grass', 14],
-        ['shroom', 2],
-        ['bones', 1],
-        ['grave', 1],
+        ['grass', 9],
+        ['tallgrass', 4],
+        ['fern', 3],
+        ['shroom', 1],
+        ['capmush', 1],
+        ['yarrow', 0.5],
+        ['bones', 0.6],
+        ['grave', 0.5],
+        ['rubble', 0.5],
+      ],
+      patch: ['tallgrass', 'fern', 'bluebells', 'heather', 'yarrow', 'tallgrass', 'fern'],
+      lone: ['oak', 'birch', 'rock', 'menhir', 'stump', 'dead'],
+      low: [
+        ['rock', 2],
+        ['bush', 3],
+        ['bramble', 3],
+        ['log', 1],
       ],
     },
     mood: {
@@ -81,6 +130,7 @@ export const BIOMES = {
     kind: 1,
     layout: { w: 1.4, wob: 0, rooms: 'rect', grow: 0 },
     props: {
+      lush: 0.3,
       edge: [['wall', 1]],
       deep: [['wall', 1]],
       clutter: [
@@ -88,6 +138,19 @@ export const BIOMES = {
         ['urn', 3],
         ['rubble', 4],
         ['candle', 3],
+        ['gravemoss', 3],
+        ['skulls', 1],
+      ],
+      patch: ['gravemoss', 'rubble', 'urn', 'gravemoss', 'candle'],
+      lone: ['pillar', 'pillar', 'column', 'statue', 'brokenstatue'],
+      low: [['ironfence', 1]],
+      dress: [
+        ['shelf', 3],
+        ['banner', 5],
+        ['chains', 3],
+        ['candelabra', 2],
+        ['statue', 1],
+        ['skulls', 2],
       ],
     },
     mood: {
@@ -111,15 +174,32 @@ export const BIOMES = {
     kind: 2,
     layout: { w: 2.0, wob: 0.65, rooms: 'blob', grow: 0.36 },
     props: {
+      lush: 0.42,
       edge: [
         ['basalt', 6],
         ['rock', 2],
         ['vent', 1],
+        ['charred', 4],
+        ['obsidian', 1.5],
+        ['ashheap', 1.5],
+        ['thorn', 2],
+        ['ruinwall', 0.4],
       ],
-      deep: [['basalt', 1]],
+      deep: [
+        ['basalt', 4],
+        ['charred', 2],
+      ],
       clutter: [
-        ['rubble', 6],
+        ['rubble', 5],
         ['bones', 2],
+        ['shardrock', 2],
+        ['ashgrass', 7],
+      ],
+      patch: ['ashgrass', 'ashgrass', 'rubble', 'shardrock'],
+      lone: ['basalt', 'charred', 'obsidian', 'column', 'rock'],
+      low: [
+        ['thorn', 3],
+        ['ashheap', 2],
         ['shardrock', 2],
       ],
     },
@@ -142,19 +222,36 @@ export const BIOMES = {
     kind: 3,
     layout: { w: 3.0, wob: 0.45, rooms: 'blob', grow: 0.42 },
     props: {
+      lush: 0.5,
       edge: [
-        ['pine', 5],
-        ['snowrock', 4],
+        ['pine', 4],
+        ['snowfir', 4],
+        ['barebirch', 3],
+        ['snowrock', 3],
         ['crystal', 1],
+        ['snowbush', 2],
+        ['drift', 2],
+        ['ruinwall', 0.35],
       ],
       deep: [
-        ['pine', 3],
+        ['pine', 4],
+        ['snowfir', 2],
         ['snowrock', 1],
       ],
       clutter: [
         ['snowrock', 1],
-        ['icicle', 3],
+        ['icicle', 2],
         ['bones', 1],
+        ['frostgrass', 7],
+        ['frostbloom', 2],
+        ['drift', 1],
+      ],
+      patch: ['frostgrass', 'frostgrass', 'frostbloom', 'icicle'],
+      lone: ['pine', 'snowrock', 'barebirch', 'menhir', 'crystal'],
+      low: [
+        ['snowbush', 3],
+        ['snowrock', 2],
+        ['drift', 2],
       ],
     },
     mood: {
@@ -176,13 +273,18 @@ export const BIOMES = {
     kind: 4,
     layout: { w: 1.8, wob: 0.15, rooms: 'blob', grow: 0 },
     props: {
+      lush: 0.42,
       edge: [],
       deep: [],
       clutter: [
-        ['obelisk', 2],
         ['rubble', 3],
         ['floatrock', 3],
+        ['stargrass', 6],
+        ['sprouts', 3],
       ],
+      patch: ['stargrass', 'sprouts', 'rubble', 'stargrass'],
+      lone: ['obelisk', 'column', 'voidtree', 'sunshard', 'obelisk'],
+      low: [],
     },
     mood: {
       fog: '#0d0818',
@@ -279,8 +381,8 @@ const PROPS = {
         g.cone(0.04, r.range(0.25, 0.6), {
           p: [Math.cos(a) * d, 0.15, Math.sin(a) * d],
           r: [r.range(-0.5, 0.5), 0, r.range(-0.5, 0.5)],
-          c: '#16261c',
-          c2: '#527050',
+          c: '#1a2c1e',
+          c2: '#648258',
           seg: 3,
         });
       }
@@ -555,10 +657,12 @@ const PROPS = {
     }),
 };
 
+Object.assign(PROPS, SCENERY);
+
 const groundMat = (kind) => {
   const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
   m.customProgramCacheKey = () => 'ground' + kind;
-  m.uniforms = { uMask: { value: null }, uSize: { value: 1 }, uTime: U.uTime };
+  m.uniforms = { uMask: { value: null }, uRoad: { value: null }, uSize: { value: 1 }, uTime: U.uTime };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, m.uniforms);
     s.vertexShader = s.vertexShader
@@ -567,7 +671,7 @@ const groundMat = (kind) => {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying vec3 vW;uniform sampler2D uMask;uniform float uSize,uTime;${NOISE}
+        `#include <common>\nvarying vec3 vW;uniform sampler2D uMask,uRoad;uniform float uSize,uTime;${NOISE}
 #define KIND ${kind}
 float walk(vec2 p){return texture2D(uMask,p/uSize).r;}
 vec2 tile(vec2 p,out vec2 id){p*=.62;float row=floor(p.y);p.x+=mod(row,2.)*.5;id=vec2(floor(p.x),row);vec2 f=fract(p);return min(f,1.-f);}
@@ -588,17 +692,32 @@ float height(vec2 p){
       .replace(
         '#include <map_fragment>',
         `
-vec2 gp=vW.xz;float mk=walk(gp),nz=fbm(gp*.45),fine=fbm(gp*3.2);float path=smoothstep(.35,.8,mk+(fine-.5)*.45);float hgt=height(gp);vec3 gc;vec3 gl=vec3(0.);float gr=.95;
+vec2 gp=vW.xz;float mk=walk(gp),nz=fbm(gp*.45),fine=fbm(gp*3.2);float path=smoothstep(.35,.8,mk+(fine-.5)*.45);float hgt=height(gp);
+ vec4 rd=texture2D(uRoad,gp/uSize);float road=smoothstep(.12,.5,rd.r+(fine-.5)*.42),pave=smoothstep(.16,.34,rd.g+(fine-.5)*.3),wet2=smoothstep(.3,.42,rd.b+(fine-.5)*.09),bank=smoothstep(.1,.3,rd.b+(fine-.5)*.12);
+ // Slabs for squares and old floors, some of them missing.
+ vec2 sid;vec2 se=tile(gp*1.35,sid);float slab=smoothstep(.0,.05,min(se.x,se.y));pave*=step(.16,h21(sid+7.));vec3 gc;vec3 gl=vec3(0.);float gr=.95;
 #if KIND==0
  vec3 moss=mix(vec3(.022,.042,.026),vec3(.058,.085,.04),fine);vec3 dirt=mix(vec3(.05,.038,.028),vec3(.115,.09,.066),fine);gc=mix(moss,dirt,path*smoothstep(.3,.62,nz+.12));gc*=.75+hgt;float wet=smoothstep(.46,.3,nz)*path;gr=mix(.95,.6,wet);gc*=1.-wet*.4;
+ float rut=smoothstep(.1,.0,abs(rd.r-.52+(fine-.5)*.08))*smoothstep(.2,.55,fbm(gp*.8+31.));vec3 track=mix(vec3(.1,.076,.054),vec3(.2,.158,.114),fine)*(.72+hgt*.7);track=mix(track,moss*1.25,smoothstep(.74,.95,rd.r)*smoothstep(.42,.58,fbm(gp*.7+5.)));track*=1.-rut*.45;gc=mix(gc,track,road);
+ gc=mix(gc,mix(vec3(.07,.075,.072),vec3(.145,.15,.14),h21(sid)*.6+fine*.5)*mix(.3,1.,slab),pave);
+ gc=mix(gc,vec3(.034,.027,.02)*(.7+fine),bank);float rp=fbm(gp*vec2(1.6,1.6)+vec2(uTime*.22,uTime*.13));gc=mix(gc,mix(vec3(.008,.02,.024),vec3(.022,.05,.056),rp),wet2);gl+=vec3(.05,.085,.09)*wet2*smoothstep(.6,.72,rp)+vec3(.035,.05,.05)*smoothstep(.1,.0,abs(rd.b-.37+(fine-.5)*.08))*step(.02,rd.b);gr=mix(gr,.16,wet2);
 #elif KIND==1
  vec2 id;vec2 e=tile(gp,id);float gap=smoothstep(.0,.05,min(e.x,e.y));gc=mix(vec3(.06,.08,.07),vec3(.15,.175,.155),h21(id)*.7+fine*.4)*mix(.25,1.,gap);gc=mix(gc,vec3(.03,.065,.04),smoothstep(.52,.68,nz)*.7);gr=mix(.8,.4,smoothstep(.5,.3,nz));
+ // A long carpet, worn through in places.
+ float rug=smoothstep(.3,.34,rd.r)*smoothstep(.64,.5,fbm(gp*1.1+21.));vec3 cloth=mix(vec3(.085,.02,.022),vec3(.13,.036,.034),fine)*(.85+.15*sin(gp.x*22.)*sin(gp.y*22.));cloth=mix(cloth,vec3(.17,.13,.06),smoothstep(.035,.02,abs(rd.r-.4))+smoothstep(.03,.015,abs(rd.r-.5))*.6);gc=mix(gc,cloth,rug);gr=mix(gr,.95,rug);
+ gc=mix(gc,mix(vec3(.1,.125,.11),vec3(.2,.225,.195),step(.5,h21(sid)))*mix(.3,1.,slab)*(.8+fine*.4),pave);
 #elif KIND==2
- gc=mix(vec3(.035,.026,.024),vec3(.12,.085,.07),fine*fine*1.6);float cr=abs(fbm(gp*.85+3.)-.47);float hot=smoothstep(.022,.0,cr)*smoothstep(.48,.62,nz+.06);float edge=smoothstep(.42,.12,mk+(nz-.5)*.5);float fl=fbm(gp*.5+vec2(uTime*.05,-uTime*.03));float lava=edge*smoothstep(.62,.38,fbm(gp*1.3+fl*2.));gl=vec3(.8,.15,.02)*hot*(.7+.3*sin(uTime*1.4+nz*30.))+vec3(.6,.12,.015)*lava;gc*=1.-max(hot,edge*.6);
+ gc=mix(vec3(.035,.026,.024),vec3(.12,.085,.07),fine*fine*1.6);float cr=abs(fbm(gp*.85+3.)-.47);float hot=smoothstep(.022,.0,cr)*smoothstep(.48,.62,nz+.06)*(1.-max(road,pave)*.92);float edge=smoothstep(.42,.12,mk+(nz-.5)*.5);float fl=fbm(gp*.5+vec2(uTime*.05,-uTime*.03));float lava=edge*smoothstep(.62,.38,fbm(gp*1.3+fl*2.));gl=vec3(.8,.15,.02)*hot*(.7+.3*sin(uTime*1.4+nz*30.))+vec3(.6,.12,.015)*lava;gc*=1.-max(hot,edge*.6);
+ float way=max(road*step(.22,h21(sid+3.)),pave);gc=mix(gc,mix(vec3(.1,.08,.072),vec3(.22,.175,.15),h21(sid)*.6+fine*.5)*mix(.25,1.,slab),way);gl+=vec3(.5,.1,.012)*way*(1.-slab)*smoothstep(.5,.66,nz)*.5;
 #elif KIND==3
  vec3 snow=mix(vec3(.4,.5,.62),vec3(.72,.8,.88),smoothstep(.2,.7,hgt*1.3));vec3 ice=mix(vec3(.06,.15,.24),vec3(.16,.32,.44),fine);float ic=smoothstep(.40,.34,nz)*smoothstep(.5,.9,mk);gc=mix(snow,ice,ic);gc=mix(gc,vec3(.75,.9,1.),ic*smoothstep(.02,.0,abs(fbm(gp*1.2+7.)-.48))*.7);gr=mix(.85,.12,ic);gl=vec3(.5,.7,.9)*step(.9965,h21(floor(gp*9.)))*(1.-ic)*.6*step(.5,fract(uTime*.4+h21(floor(gp*9.)+3.)));
+ float run=smoothstep(.07,.0,abs(rd.r-.5));vec3 trod=mix(vec3(.24,.27,.33),vec3(.42,.48,.56),fine)*(.75+hgt*.6);trod=mix(trod,vec3(.17,.16,.17),smoothstep(.55,.72,fbm(gp*1.6+3.))*.6)*(1.-run*.28);gc=mix(gc,trod,road*.85);gl*=1.-road;
+ gc=mix(gc,mix(vec3(.13,.16,.2),vec3(.26,.31,.37),h21(sid)*.6+fine*.5)*mix(.45,1.,slab),pave*smoothstep(.62,.45,fbm(gp*1.3+11.)));
+ vec3 deep=mix(vec3(.045,.12,.19),vec3(.13,.28,.4),fine);deep=mix(deep,vec3(.6,.78,.9),smoothstep(.022,.0,abs(fbm(gp*1.1+7.)-.48))*.7);gc=mix(gc,deep,wet2);gr=mix(gr,.12,wet2);
 #else
  float cut=mk+(fbm(gp*1.6)-.5)*.35;if(cut<.42)discard;vec2 id;vec2 e=tile(gp*.6,id);float gap=smoothstep(.0,.035,min(e.x,e.y));gc=mix(vec3(.05,.036,.085),vec3(.13,.1,.19),h21(id)*.6+fine*.5)*mix(.3,1.,gap);float rim=smoothstep(.56,.42,cut);gl=vec3(1.5,.75,.2)*(1.-gap)*smoothstep(.5,.7,nz)*(.5+.5*sin(uTime+nz*40.))+vec3(.55,.2,1.3)*rim;gr=.5;
+ // Gold laid into the floor, still a little warm.
+ float gold=smoothstep(.035,.015,abs(rd.r-.42))+smoothstep(.03,.012,abs(rd.r-.55))*.7;gold*=smoothstep(.3,.5,fbm(gp*.9+13.));gc=mix(gc,vec3(.14,.12,.2)*(.7+fine*.6)*mix(.4,1.,slab),max(road*.6,pave));gc=mix(gc,vec3(.34,.22,.08),gold);gl+=vec3(.3,.17,.04)*gold*(.55+.25*sin(uTime*.8+nz*30.));
 #endif
 diffuseColor.rgb=gc;`,
       )
@@ -642,7 +761,8 @@ function layout(b, r, N) {
       k++;
     }
   }
-  const link = [],
+  const trails = [],
+    link = [],
     inn = [nodes[0]],
     out = nodes.slice(1);
   while (out.length) {
@@ -677,11 +797,14 @@ function layout(b, r, N) {
     if (L.rooms === 'rect') {
       let x = a.x,
         z = a.z;
+      const pts = [[x * 2 + 1, z * 2 + 1]];
+      trails.push(pts);
       const first = r() < 0.5,
         go = (horiz) => {
           while (horiz ? x !== c.x : z !== c.z) {
             horiz ? (x += Math.sign(c.x - x)) : (z += Math.sign(c.z - z));
             dig(x, z, L.w, true);
+            pts.push([x * 2 + 1, z * 2 + 1]);
           }
         };
       go(first);
@@ -691,6 +814,8 @@ function layout(b, r, N) {
     let x = a.x,
       z = a.z,
       h = Math.atan2(c.x - x, c.z - z);
+    const pts = [[x * 2 + 1, z * 2 + 1]];
+    trails.push(pts);
     for (let i = 0; i < 400 && Math.hypot(c.x - x, c.z - z) > 1.5; i++) {
       const t = Math.atan2(c.x - x, c.z - z);
       h += r.range(-1, 1) * L.wob;
@@ -699,7 +824,9 @@ function layout(b, r, N) {
       x = clamp(x + Math.sin(h) * 0.8, 5, N - 6);
       z = clamp(z + Math.cos(h) * 0.8, 5, N - 6);
       dig(x, z, L.w * r.range(0.75, 1.2));
+      pts.push([x * 2 + 1, z * 2 + 1]);
     }
+    pts.push([c.x * 2 + 1, c.z * 2 + 1]);
   }
   for (let p = 0; p < 2; p++)
     if (L.grow) {
@@ -708,7 +835,7 @@ function layout(b, r, N) {
         for (let x = 3; x < N - 3; x++)
           if (!src[I(x, z)] && src[I(x + 1, z)] + src[I(x - 1, z)] + src[I(x, z + 1)] + src[I(x, z - 1)] > 0 && r() < L.grow) open[I(x, z)] = 1;
     }
-  return { open, nodes };
+  return { open, nodes, trails };
 }
 
 export class World {
@@ -717,6 +844,7 @@ export class World {
     this.group = null;
     this.cut = matter({ cut: true });
     this.plain = matter();
+    this.sway = matter({ sway: true });
     this.cache = {};
     this.air = 0;
   }
@@ -732,8 +860,8 @@ export class World {
     this.seed = seed;
     const N = (this.n = type === 'zone' ? 78 : 40),
       I = (x, z) => z * N + x;
-    let open, nodes;
-    if (type === 'zone') ({ open, nodes } = layout(b, r, N));
+    let open, nodes, trails;
+    if (type === 'zone') ({ open, nodes, trails } = layout(b, r, N));
     else {
       open = new Uint8Array(N * N);
       const c = N / 2,
@@ -750,8 +878,14 @@ export class World {
     this.blocked = new Uint8Array(N * N);
     this.seen = new Uint8Array(N * N);
     this.things = [];
+    this.grid = new Map();
+    this.hard = new Uint8Array(N * N);
     this.torches = [];
-    this.lights = [];
+    this.lamps = [];
+    this.fires = [];
+    this.places = [];
+    this.views = [];
+    this.pal = PALETTE[biome];
     this.group = new T.Group();
     this.scene.add(this.group);
     const node = (t) => nodes.filter((n) => n.tag === t).map((n) => ({ x: n.x * CELL + 1, z: n.z * CELL + 1, r: n.r * CELL }));
@@ -761,6 +895,9 @@ export class World {
     this.nooks = node('nook');
     this.center = node('center')[0];
 
+    const own = rng(seed + 501),
+      site = type === 'zone' ? plan(this, { r: own, nodes, trails, open, N, crypt: biome === 'crypt' }) : null,
+      taken = site?.taken || new Uint8Array(N * N);
     // How far each closed cell is from open ground.
     const depth = new Uint8Array(N * N).fill(9);
     for (let z = 0; z < N; z++)
@@ -775,7 +912,7 @@ export class World {
     this.depth = depth;
     const put = {},
       add = (k, x, z, s = 1, rot = r() * TAU, y = 0) => {
-        const v = `${k}#${r.int(0, 2)}`;
+        const v = `${k}#${r.int(0, SCENERY[k] ? 1 : 2)}`;
         (put[v] ||= []).push([x, y, z, s, rot]);
       };
     const pick = (l) => {
@@ -783,41 +920,104 @@ export class World {
       for (const [k, w] of l) if ((t -= w) <= 0) return k;
     };
     const safe = (x, z, d) => [this.start, this.gate, this.center, ...this.shrines].every((p) => !p || Math.hypot(p.x - x, p.z - z) > d);
+    const wall = biome === 'crypt',
+      P = b.props,
+      dense = patches(seed),
+      sort = patches(seed + 55);
+    let paint = site?.paint;
+    site?.build(add);
+    if (type === 'arena') this.dressArena(biome, add);
+    if (type === 'camp') {
+      this.dressCamp();
+      paint = settle(this, add).paint;
+    }
+    paint ||= new Paint(N);
+    if (type === 'arena') paint.dot(1, this.center.x, this.center.z, 9);
+    const touches = (x, z, n = 1) => {
+      for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (taken[(z + j) * N + x + i] === 1) return true;
+    };
     for (let z = 1; z < N - 1; z++)
       for (let x = 1; x < N - 1; x++) {
-        const d = depth[I(x, z)],
+        const k = I(x, z),
+          d = depth[k],
           X = x * CELL + 1,
           Z = z * CELL + 1,
-          wall = biome === 'crypt';
-        if (d >= 1 && d <= 3) {
-          const l = d === 1 ? b.props.edge : b.props.deep;
-          if (biome === 'void') {
-            if (d === 1 && r() < 0.5) add('under', X, Z, r.range(0.7, 1.4), undefined, -0.6);
-          } else if (wall) add('wall', X, Z, 1, (r.int(0, 3) * PI) / 2);
-          else if (l.length && (d === 1 ? r() < 0.9 : r() < (d === 2 ? 0.55 : 0.3)))
-            add(pick(l), X + r.range(-0.5, 0.5), Z + r.range(-0.5, 0.5), r.range(0.8, 1.25) * (d > 1 ? 1.15 : 1));
-        } else if (!d) {
-          if (type === 'zone' && biome !== 'void' && r() < 0.012 && safe(X, Z, 11) && this.roomy(x, z)) {
-            this.blocked[I(x, z)] = 1;
-            add(wall ? 'pillar' : pick(b.props.edge), X, Z, r.range(0.8, 1.05));
-          } else if (type === 'zone' && biome === 'void' && r() < 0.012 && safe(X, Z, 9) && this.roomy(x, z)) {
-            this.blocked[I(x, z)] = 1;
-            add('obelisk', X, Z, 1.6);
-          } else if (
-            r() < (biome === 'wood' || biome === 'camp' ? 0.42 : 0.16) &&
-            (type !== 'camp' || Math.hypot(X - this.center.x, Z - this.center.z) > 7)
-          ) {
-            const k = pick(b.props.clutter);
-            if (k !== 'obelisk') add(k, X + r.range(-0.8, 0.8), Z + r.range(-0.8, 0.8), r.range(0.7, 1.2) * (/rock$/.test(k) ? 0.32 : 1)); // walked over, so stones stay ankle high
+          t = taken[k],
+          lush = (q) => {
+            // Plants stand in groups, each of its own kind.
+            const m = P.patch[Math.floor(sort(x / 5, z / 5) * 0.999 * P.patch.length)];
+            for (let n = P.lush * q * 2.6 * dense(x / 3.2, z / 3.2) ** 1.5; n > 0; n--) {
+              if (n < 1 && r() > n) break;
+              const px = X + r.range(-1, 1),
+                pz = Z + r.range(-1, 1);
+              if (paint.at(0, px, pz) > 0.3 || paint.at(1, px, pz) > 0.3 || paint.at(2, px, pz) > 0.2 || this.inside(px, pz, 0.2)) continue;
+              const c = r() < 0.72 ? m : pick(P.clutter);
+              add(c, px, pz, r.range(0.75, 1.2) * (/rock$|drift/.test(c) ? 0.32 : 1)); // walked over, so stones stay ankle high
+            }
+          };
+        if (biome === 'void' && d === 1 && !t && r() < 0.5) add('under', X, Z, r.range(0.7, 1.4), undefined, -0.6);
+        if (d) {
+          if (biome === 'void') continue;
+          if (t === 1) {
+            // A place one can look into. Something low keeps people out.
+            if (d > 1 || type !== 'zone') continue;
+            if (!wall) add(pick(P.low), X, Z, r.range(0.75, 1));
+            else
+              for (const [i, j, a] of [
+                [0, 1, 0],
+                [0, -1, 0],
+                [1, 0, PI / 2],
+                [-1, 0, PI / 2],
+              ])
+                if (open[I(x + i, z + j)]) add('ironfence', X + i * 0.9, Z + j * 0.9, 1, a);
+          } else if (wall) {
+            if (d <= 3 || touches(x, z)) add('wall', X, Z, 1, (r.int(0, 3) * PI) / 2);
+            if (d === 1 && type === 'zone' && r() < 0.2)
+              for (const [i, j, a] of [
+                [0, 1, 0],
+                [1, 0, PI / 2],
+                [0, -1, PI],
+                [-1, 0, -PI / 2],
+              ]) {
+                // Only walls that face the camera are worth hanging something on.
+                if (a > 2 || a < 0 || !open[I(x + i, z + j)] || taken[I(x + i, z + j)]) continue;
+                const c = pick(P.dress),
+                  thin = c === 'banner' || c === 'chains',
+                  o = thin ? 1.06 : c === 'shelf' ? 1.36 : 1.6;
+                if (!thin && this.inside(X + i * 2, Z + j * 2, 1.4)) continue;
+                add(c, X + i * o, Z + j * o, c === 'statue' ? 0.7 : 1, a);
+                if (!thin) this.solid(X + i * o, Z + j * o, c === 'candelabra' || c === 'skulls' ? 0.25 : 0.5);
+                break;
+              }
+          } else if (t === 2) {
+            if (d === 1 && r() < 0.7) add(biome === 'pale' ? 'frostgrass' : 'reeds', X + r.range(-0.6, 0.6), Z + r.range(-0.6, 0.6));
+          } else if (d <= 3) {
+            if (d === 1 ? r() < 0.9 : r() < (d === 2 ? 0.55 : 0.3))
+              add(pick(d === 1 ? P.edge : P.deep), X + r.range(-0.5, 0.5), Z + r.range(-0.5, 0.5), r.range(0.8, 1.25) * (d > 1 ? 1.15 : 1));
+            if (d < 3) lush(0.8);
+          } else if (r() < 0.5 && touches(x, z, 4)) add(pick(P.deep), X + r.range(-0.5, 0.5), Z + r.range(-0.5, 0.5), r.range(0.9, 1.4)); // behind what can only be seen
+        } else {
+          const far = biome === 'void' ? 9 : 11;
+          if (type === 'zone' && !t && r() < 0.014 && safe(X, Z, far) && this.roomy(x, z) && paint.at(0, X, Z) < 0.25 && !this.inside(X, Z, 2.6)) {
+            this.blocked[k] = 1;
+            const c = r.pick(P.lone);
+            add(c, X, Z, c === 'obelisk' ? 1.6 : r.range(0.8, 1.05));
+          } else if (type !== 'camp' || Math.hypot(X - this.center.x, Z - this.center.z) > 6) {
+            lush(t === 1 ? 0.5 : 1);
+            if (r() < 0.14) {
+              const c = pick(P.clutter),
+                px = X + r.range(-0.8, 0.8),
+                pz = Z + r.range(-0.8, 0.8);
+              if (paint.at(2, px, pz) < 0.2 && !this.inside(px, pz, 0.3)) add(c, px, pz, r.range(0.7, 1.2) * (/rock$|drift/.test(c) ? 0.32 : 1));
+            }
           }
-          if (b.torch && r() < 0.035 && [1, -1].some((i) => depth[I(x + i, z)] === 1 || depth[I(x, z + i)] === 1))
+          if (b.torch && !t && r() < 0.035 && [1, -1].some((i) => depth[I(x + i, z)] === 1 || depth[I(x, z + i)] === 1) && !this.inside(X, Z, 0.5))
             this.torches.push({ x: X, z: Z, c: b.torch });
         }
       }
-    if (type === 'arena') this.dressArena(biome, add);
-    if (type === 'camp') this.dressCamp(add);
     for (const t of this.torches) add('torch', t.x, t.z, 1);
     this.stamp(put);
+    if (type === 'zone') this.seal();
 
     const mask = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) mask[i] = open[i] ? 255 : 0;
@@ -828,7 +1028,11 @@ export class World {
     const gm = (this.cache['g' + b.kind] ||= groundMat(b.kind));
     gm.uniforms.uMask.value = tex;
     gm.uniforms.uSize.value = N * CELL;
-    this.tex = tex;
+    const road = new T.DataTexture(paint.data, paint.m, paint.m, T.RGBAFormat);
+    road.magFilter = road.minFilter = T.LinearFilter;
+    road.needsUpdate = true;
+    gm.uniforms.uRoad.value = road;
+    this.tex = [tex, road];
     const pg = new T.PlaneGeometry(N * CELL, N * CELL);
     pg.rotateX(-PI / 2);
     const gr = new T.Mesh(pg, gm);
@@ -839,6 +1043,52 @@ export class World {
     G.gfx.setMood(b.mood);
     this.flowAt = -1;
     this.flow = new Uint16Array(N * N);
+  }
+  /** Corners that things have cut off count as solid, so that nothing wakes or lands in there. */
+  seal() {
+    const S = 0.5,
+      M = this.n * 4,
+      R = 0.5,
+      seen = new Uint8Array(M * M),
+      at = (v) => Math.floor(v / S),
+      q = [at(this.start.z) * M + at(this.start.x)],
+      can = (k) => {
+        const x = ((k % M) + 0.5) * S,
+          z = (Math.floor(k / M) + 0.5) * S;
+        return this.free(x + R, z) && this.free(x - R, z) && this.free(x, z + R) && this.free(x, z - R) && !this.inside(x, z, R);
+      };
+    seen[q[0]] = 1;
+    while (q.length) {
+      const k = q.pop();
+      for (const n of [k + 1, k - 1, k + M, k - M])
+        if (!seen[n]) {
+          seen[n] = 2;
+          if (can(n)) {
+            seen[n] = 1;
+            q.push(n);
+          }
+        }
+    }
+    const near = (p, d) => {
+      for (let j = -d / S; j <= d / S; j++)
+        for (let i = -d / S; i <= d / S; i++) if (seen[(at(p.z) + Math.round(j)) * M + at(p.x) + Math.round(i)] === 1) return true;
+    };
+    // Never shut the way to a brazier, a chest or the gate: then one may rather walk through a fence.
+    if (![...this.shrines, this.gate, ...this.nooks].every((p) => near(p, 2))) {
+      this.things.length = 0;
+      this.grid.clear();
+      this.hard.fill(0);
+      return;
+    }
+    this.places = this.places.filter((p) => near(p, 1.5));
+    for (let k = 0; k < this.n * this.n; k++) {
+      if (!this.open[k] || this.blocked[k]) continue;
+      const x = (k % this.n) * 4,
+        z = Math.floor(k / this.n) * 4;
+      let ok = false;
+      for (let j = 0; j < 4 && !ok; j++) for (let i = 0; i < 4 && !ok; i++) ok = seen[(z + j) * M + x + i] === 1;
+      if (!ok) this.blocked[k] = 1;
+    }
   }
   roomy(x, z) {
     for (let j = -2; j <= 2; j++)
@@ -858,19 +1108,23 @@ export class World {
       Z = 30;
     for (const k in put) {
       const [name, v] = k.split('#'),
-        g = (this.cache[k] ||= PROPS[name](rng(+v * 977 + name.length * 31))),
+        g = this.model(name, +v),
         sq = {};
       for (const o of put[k]) (sq[`${Math.floor(o[0] / Z)},${Math.floor(o[2] / Z)}`] ||= []).push(o);
-      const tall = !['grass', 'shroom', 'bones', 'rubble', 'candle', 'urn', 'icicle', 'under'].includes(name);
       for (const l of Object.values(sq)) {
-        const m = new T.InstancedMesh(g, tall ? this.cut : this.plain, l.length);
+        const m = new T.InstancedMesh(g, SWAY.has(name) ? this.sway : LOW.has(name) ? this.plain : this.cut, l.length);
         l.forEach(([x, y, z, s, rot], i) => m.setMatrixAt(i, M.compose(P.set(x, y, z), Q.setFromAxisAngle(up, rot), S.setScalar(s))));
-        m.castShadow = name !== 'grass' && name !== 'under';
+        m.castShadow = !SWAY.has(name) && name !== 'under' && name !== 'islet';
         m.receiveShadow = true;
         m.computeBoundingSphere();
         this.group.add(m);
       }
     }
+  }
+  /** The shape of a prop, one of a few of its kind. New lands dress the same thing in their own colours. */
+  model(name, v = 0) {
+    const k = SCENERY[name] ? `${this.biome}/${name}#${v}` : `${name}#${v}`;
+    return (this.cache[k] ||= PROPS[name](rng(v * 977 + name.length * 31 + (SCENERY[name] ? 7 : 0)), this.pal));
   }
   /** A single usable object. */
   thing(name, x, z, o = {}) {
@@ -885,7 +1139,23 @@ export class World {
     return m;
   }
   solid(x, z, r) {
-    this.things.push({ x, z, r });
+    const t = { x, z, r },
+      N = this.n;
+    this.things.push(t);
+    for (let c = Math.floor((z - r) / CELL); c <= Math.floor((z + r) / CELL); c++)
+      for (let a = Math.floor((x - r) / CELL); a <= Math.floor((x + r) / CELL); a++) {
+        const k = c * N + a;
+        this.grid.has(k) ? this.grid.get(k).push(t) : this.grid.set(k, [t]);
+        // Walkers go around cells that are mostly full.
+        if (a >= 0 && c >= 0 && a < N && c < N && Math.hypot(a * CELL + 1 - x, c * CELL + 1 - z) < r + 0.6) this.hard[k] = 1;
+      }
+  }
+  /** Whether something round stands within d of a point. */
+  inside(x, z, d = 0) {
+    for (let c = Math.floor((z - d) / CELL); c <= Math.floor((z + d) / CELL); c++)
+      for (let a = Math.floor((x - d) / CELL); a <= Math.floor((x + d) / CELL); a++)
+        for (const t of this.grid.get(c * this.n + a) || []) if (Math.hypot(t.x - x, t.z - z) < t.r + d) return true;
+    return false;
   }
   dressArena(biome, add) {
     const { x, z } = this.center,
@@ -937,7 +1207,7 @@ export class World {
     this.scene.remove(this.group);
     this.group.traverse((o) => o.isInstancedMesh && o.dispose());
     this.ground.dispose();
-    this.tex.dispose();
+    for (const t of this.tex) t.dispose();
     this.group = null;
   }
 
@@ -980,17 +1250,19 @@ export class World {
             e.z += o[1];
           }
         }
-    for (const t of this.things) {
-      const dx = e.x - t.x,
-        dz = e.z - t.z,
-        d = Math.hypot(dx, dz),
-        m = t.r + r;
-      if (d < m) {
-        hit = true;
-        e.x = t.x + (dx / (d || 1)) * m;
-        e.z = t.z + (dz / (d || 1)) * m;
-      }
-    }
+    for (let c = z0; c <= z1; c++)
+      for (let a = x0; a <= x1; a++)
+        for (const t of this.grid.get(c * this.n + a) || []) {
+          const dx = e.x - t.x,
+            dz = e.z - t.z,
+            d = Math.hypot(dx, dz),
+            m = t.r + r;
+          if (d < m) {
+            hit = true;
+            e.x = t.x + (dx / (d || 1)) * m;
+            e.z = t.z + (dz / (d || 1)) * m;
+          }
+        }
     return hit;
   }
   sees(a, b, pad = 0) {
@@ -1003,18 +1275,21 @@ export class World {
         x = a.x + (b.x - a.x) * t,
         z = a.z + (b.z - a.z) * t;
       if (!this.free(x + px, z + pz) || (pad && !this.free(x - px, z - pz))) return false;
+      // Someone who wants to walk there also minds what stands on the way.
+      if (pad && t * d > 1 && (1 - t) * d > 2 && this.inside(x, z, pad * 0.7)) return false;
     }
     return true;
   }
   /** The nearest standable point to x, z. */
   near(x, z, max = 12) {
-    if (this.free(x, z)) return { x, z };
+    const ok = (x, z) => this.free(x, z) && !this.inside(x, z, 0.4);
+    if (ok(x, z)) return { x, z };
     for (let d = 0.8; d < max; d += 0.8)
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * TAU,
           X = x + Math.cos(a) * d,
           Z = z + Math.sin(a) * d;
-        if (this.free(X, Z)) return { x: X, z: Z };
+        if (ok(X, Z)) return { x: X, z: Z };
       }
     return { x: this.start.x, z: this.start.z };
   }
@@ -1025,18 +1300,19 @@ export class World {
     if (s === this.flowAt) return;
     this.flowAt = s;
     const f = this.flow.fill(65535),
-      q = [s];
+      far = [[s]];
     f[s] = 0;
-    for (let h = 0; h < q.length; h++) {
-      const k = q[h],
-        d = f[k] + 1;
-      if (d > 34) break;
-      for (const n of [k + 1, k - 1, k + N, k - N])
-        if (this.open[n] && !this.blocked[n] && f[n] > d) {
-          f[n] = d;
-          q.push(n);
-        }
-    }
+    // Cells with something in them count as a longer way.
+    for (let d = 0; d < 46; d++)
+      for (const k of far[d] || [])
+        if (f[k] === d)
+          for (const n of [k + 1, k - 1, k + N, k - N]) {
+            const e = d + (this.hard[n] ? 4 : 1);
+            if (this.open[n] && !this.blocked[n] && f[n] > e) {
+              f[n] = e;
+              (far[e] ||= []).push(n);
+            }
+          }
   }
   /** Direction for a walker at e towards the player, around walls. */
   way2player(e) {
@@ -1097,6 +1373,15 @@ export class World {
           w: 0.1,
         });
       }
+    }
+    for (const f of this.fires) {
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 26) continue;
+      if (R() < dt * 34) G.fx.flames(f.x, 0.25, f.z, 0.22, 1, 'fire', 0.8, 2.6);
+      if (R() < dt * 5) G.fx.embers(f.x, 0.5, f.z, 0.3, 1, 'fire', 3);
+    }
+    for (const l of this.lamps) {
+      const d = Math.hypot(l.x - p.x, l.z - p.z);
+      if (d < 24) G.gfx.light(l.x, l.y, l.z, l.c, l.k * (1 + Math.sin(U.uTime.value * 3 + l.x * 7) * 0.08) * Math.min(1, (24 - d) / 5), 7);
     }
     this.air += dt * 30;
     const F = G.fx.p,

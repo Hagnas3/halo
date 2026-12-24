@@ -34,6 +34,117 @@ import { UI } from './ui.js';
 import { gemCanvas, heartCanvas, itemCanvas, runeStone } from './sprites.js';
 import * as T from '../lib/three.js';
 
+/** What the old stones say. */
+const VERSES = [
+  'It was not swallowed. It was put out, and by a hand.',
+  'Five fires stood where the sun went down. Light them, and it will remember.',
+  'Halvard walked north with forty men. The snow has them still.',
+  'The choir sang until the water reached their mouths. Then the water sang.',
+  'Do not follow the bell. Nobody rings it.',
+  'The smith of giants made one key and one sword. He broke the key.',
+  'Leave bread at the crossing. Leave none at the mound.',
+  'He sits on a throne with nothing under it, and he is afraid.',
+  'When the ravens are silent, stand still. When they laugh, run.',
+  'My sister went to Lastlight. If you read this, tell her I was slow, not lost.',
+];
+const lit = (s) => {
+  G.world.lamps.push({ x: s.x, y: 1.1, z: s.z, c: '#ff9040', k: 20 });
+  G.world.fires.push({ x: s.x, z: s.z });
+};
+/** The places on the way where one can do something. */
+const PLACES = {
+  caravan: {
+    name: {
+      any: 'Stranded caravan',
+      crypt: 'Pilgrims\u2019 caravan',
+      cinder: 'Slavers\u2019 wagons',
+      pale: 'Snowed-in sleds',
+      void: 'Caravan out of time',
+    },
+    key: 'Search it',
+    use(s) {
+      const g = G.game;
+      G.fx.burst(s.x, 0.8, s.z, 'fire', 10, 3);
+      g.loot(s.x, s.z, 1);
+      for (let i = 0; i < 2; i++) g.loot(s.x, s.z);
+      if (R() < 0.35) g.gem(s.x, s.z);
+      g.embers(s.x, s.z, 14);
+      if (R() < 0.45) {
+        G.ui.call('Something was hiding under the canvas!');
+        G.audio.roar(0.5);
+        g.wake(s, null, 5);
+      } else G.ui.call('They got this far.');
+    },
+  },
+  mound: {
+    name: { any: 'Burial mound' },
+    key: 'Open the door',
+    use(s) {
+      G.ui.call('The dead were not done with it.');
+      G.audio.roar(0.7);
+      G.gfx.shake(0.3);
+      G.fx.explode(s.x, s.z, 3, 'shadow', { shake: 0.2 });
+      G.game.wake(s, ['husk', 'thrall', 'shield', 'archer'], 7, 2);
+      after(0.8, () => G.game.rune(s.x, s.z));
+    },
+  },
+  altar: {
+    name: { any: 'Blood stone' },
+    key: 'Give a third of your life',
+    can(p) {
+      if (p.hp > p.sheet.life * 0.4) return true;
+      G.ui.call('You have too little left to give.');
+    },
+    use(s) {
+      const p = G.player;
+      p.hp -= p.sheet.life / 3;
+      G.gfx.hurt = 0.7;
+      G.fx.explode(s.x, s.z, 2.4, 'blood', { shake: 0.2 });
+      G.audio.chime(2);
+      if (R() < 0.5) G.game.rune(s.x, s.z);
+      else G.game.gem(s.x, s.z, 1);
+      G.game.loot(s.x, s.z, 1);
+      G.ui.call('The stone drinks, and gives back.');
+    },
+  },
+  camp: {
+    name: { any: 'Cold campfire' },
+    key: 'Light it and rest',
+    after: lit,
+    use(s) {
+      const p = G.player;
+      p.flasks = [3, 3];
+      p.hp = p.sheet.life;
+      p.mana = p.sheet.mana;
+      lit(s);
+      G.fx.embers(s.x, 0.4, s.z, 0.5, 40, 'fire', 4);
+      G.audio.chime(3);
+      G.ui.call('For a moment it is warm. Life, mana and flasks are full.');
+    },
+  },
+  well: {
+    name: { any: 'Old well', cinder: 'Warm well', pale: 'Well that never froze' },
+    key: 'Fill your flasks',
+    use(s) {
+      G.player.flasks = [3, 3];
+      G.fx.burst(s.x, 1, s.z, 'cold', 14, 3);
+      G.audio.chime(2);
+      G.ui.call('Cold, clear water. Your flasks are full.');
+    },
+  },
+  stone: {
+    name: { any: 'Runestone' },
+    key: 'Read it',
+    use(s, run) {
+      G.player.buffs.saga = 90;
+      G.fx.explode(s.x, s.z, 2.4, 'holy', { shake: 0.05 });
+      G.audio.chime(1);
+      G.ui.call(`\u201c${VERSES[(run.seed + run.lvl) % VERSES.length]}\u201d`, 7);
+      after(7.2, () => G.ui.call('The words stay with you: 15% more damage for a while.', 3));
+    },
+  },
+};
+
 /** Name, rank and picture of anything that can lie on the ground. */
 const faceOf = ({ item, rune, gem, heart }) =>
   item
@@ -232,6 +343,7 @@ G.game = {
           off: (s) => s.done,
         });
       }
+      for (const n of G.world.places) this.place(n, run);
       if (o.resume && run.lit.length) {
         const s = this.shrines[run.lit[run.lit.length - 1]],
           q = G.world.near(s.x, s.z + 3);
@@ -239,6 +351,33 @@ G.game = {
         G.gfx.focus.set(q.x, 0, q.z);
       }
     }, [run.deep ? `The Deep Dark, depth ${run.deep}` : BIOMES[run.id].name, run.deep ? BIOMES[run.id].name : `Level ${run.lvl}`]);
+  },
+  /** Something to do on the way: a caravan to search, a stone to read, a grave to open. Each works once. */
+  place(n, run) {
+    const k = PLACES[n.kind],
+      id = `${n.kind}${Math.round(n.x)}`,
+      s = { x: n.x, z: n.z, r: 2.9, name: k.name[run.id] || k.name.any, key: k.key, place: n.kind, done: run.dead.includes(id), off: (s) => s.done };
+    s.use = () => {
+      if (k.can && !k.can(G.player)) return;
+      s.done = true;
+      run.dead.push(id);
+      k.use(s, run);
+      this.save();
+    };
+    if (s.done) k.after?.(s);
+    this.spots.push(s);
+  },
+  /** Enemies that were lying in wait. */
+  wake(s, kinds, n, lead) {
+    const run = G.player.ch.run;
+    for (let i = 0; i < n; i++)
+      after(0.25 + i * 0.16, () => {
+        const a = R() * TAU,
+          q = G.world.near(s.x + Math.cos(a) * R.range(2.5, 5), s.z + Math.sin(a) * R.range(2.5, 5), 6),
+          f = spawn(kinds ? R.pick(kinds) : weighted(run.deep ? Object.values(FAUNA).flat() : FAUNA[run.id]), q.x, q.z, run.lvl);
+        f.woke = true;
+        if (lead && i === 0) f.promote(lead);
+      });
   },
   arena() {
     const run = G.player.ch.run;

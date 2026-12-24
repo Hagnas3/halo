@@ -904,6 +904,9 @@ export class UI {
     for (const m of G.minions) dot(m.x, m.z, 2.2, '#b088ff');
     for (const d of G.drops) if (d.face?.rar >= 2) dot(d.x, d.z, 3.2, RARITY[d.face.rar].c);
     for (const s of G.game.shrines || []) if (w.type === 'zone') dot(s.x, s.z, 5, s.lit ? '#ffb65c' : '#6c6452');
+    // Places worth a visit, once you have come near.
+    if (w.type === 'zone')
+      for (const s of G.game.spots) if (s.place && !s.done && w.seen[Math.floor(s.z / 2) * w.n + Math.floor(s.x / 2)]) dot(s.x, s.z, 3.4, '#7fb4c8');
     if (w.type === 'zone') dot(w.gate.x, w.gate.z, 5.5, p.ch.run?.lit.length >= 3 ? '#b088ff' : '#4b4560');
     if (w.type === 'camp') for (const s of G.game.spots) dot(s.x, s.z, 4, '#ffb65c');
     dot(p.x, p.z, 4, '#ffffff');
