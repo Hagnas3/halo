@@ -31,6 +31,7 @@ export function roll(mult, type, o = {}) {
     s = p.sheet;
   let v = s.weapon * mult * (1 + (s.s.dmg + (s.s[type] || 0) + (o.minion ? s.s.minion : 0)) / 100) * s.more * R.range(0.88, 1.12) * (p.boost || 1);
   if (p.buffs.roar && !o.minion) v *= 1.3;
+  if (p.buffs.saga) v *= 1.15; // an old runestone was read
   // Traits of great runes.
   if (s.f.has('r:wunjo') && p.hp > s.life * 0.9) v *= 1.25;
   v *= p.might;

@@ -12,6 +12,8 @@ float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.;a
 export const U = {
   uTime: { value: 0 },
   uFocus: { value: new T.Vector3() },
+  /** Where the hero stands, for the grass that makes way. */
+  uHero: { value: new T.Vector2(1e4, 1e4) },
   uCut: { value: 1 },
   /** The clear circle around the hero: middle and radius in pixels of the land. */
   uHole: { value: new T.Vector3() },
@@ -70,17 +72,30 @@ void main(){
 
 /** The one material for characters and scenery: flat shaded, with vertex
  * colours, a glow channel, a rim light and (for figures) per-copy effects. */
-export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05 } = {}) {
+export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05, sway = false } = {}) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal, flatShading: true });
-  m.customProgramCacheKey = () => `matter${figure}${cut}`;
+  m.customProgramCacheKey = () => `matter${figure}${cut}${sway}`;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float glow;varying float vGlow;varying vec3 vP;${figure ? 'attribute vec4 iFx;varying vec4 vFx;' : ''}`,
+        `#include <common>\nattribute float glow;varying float vGlow;varying vec3 vP;${figure ? 'attribute vec4 iFx;varying vec4 vFx;' : ''}${sway ? 'uniform float uTime;uniform vec2 uHero;' : ''}`,
       )
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvGlow=glow;vP=position*3.;${figure ? 'vFx=iFx;' : ''}`);
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\nvGlow=glow;vP=position*3.;${figure ? 'vFx=iFx;' : ''}${
+          // Plants lean in the wind, and aside where someone walks.
+          sway
+            ? `
+#ifdef USE_INSTANCING
+{vec2 at=instanceMatrix[3].xz,d=at-uHero;float h=max(position.y,0.),w=uTime*1.1+at.x*.35+at.y*.22,l=length(d);
+vec2 b=vec2(sin(w)+.5*sin(w*2.3+at.y),.6*cos(w*.8+at.x))*.07+d/max(l,.05)*smoothstep(1.35,.25,l)*.75;
+transformed+=transpose(mat3(instanceMatrix))*vec3(b.x,0.,b.y)*h*min(h,1.)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);transformed.y-=h*dot(b,b)*.45;}
+#endif`
+            : ''
+        }`,
+      );
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
@@ -331,6 +346,7 @@ export class Gfx {
     );
     this.camera.lookAt(this.look.x + n(4) * s * 0.4, 0.8, this.look.z + n(5) * s * 0.4);
     this.camera.updateMatrixWorld();
+    U.uHero.value.set(G.player?.x ?? 1e4, G.player?.z ?? 1e4);
     U.uFocus.value.set(G.player?.x ?? this.look.x, 1, G.player?.z ?? this.look.z).applyMatrix4(this.camera.matrixWorldInverse);
     // Move the shadow in whole texels, so edges don't crawl.
     const step = (54 / this.q.sh) * 4,
