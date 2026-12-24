@@ -16,4 +16,6 @@ func window(string, string, bool) error {
 
 func handover(bool) (bool, error) { return false, nil }
 
+func clean() error { return nil }
+
 func uninstall() error { return errors.New("the game is only installed on Windows") }

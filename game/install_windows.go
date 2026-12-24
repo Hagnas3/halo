@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -114,10 +115,6 @@ func register(p place) error {
 
 // uninstall removes the program. The characters stay.
 func uninstall() error {
-	p, err := home()
-	if err != nil {
-		return err
-	}
 	if running() {
 		return errors.New("Close Gravelight first, then remove it.")
 	}
@@ -128,20 +125,47 @@ func uninstall() error {
 		if yes, _ := windows.MessageBox(0, t, c, windows.MB_YESNO|windows.MB_ICONQUESTION); yes != 6 {
 			return nil
 		}
-		registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
+	}
+	// A running program can't delete itself, so a copy among the temporary files does the rest.
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "gravelight")
+	if err != nil {
+		return err
+	}
+	helper := filepath.Join(tmp, program)
+	if err := replace(self, helper); err != nil {
+		return err
+	}
+	return start(helper, "-clean")
+}
+
+// clean is the second half of uninstall. It runs from outside the game's folder.
+func clean() error {
+	p, err := home()
+	if err != nil {
+		return err
 	}
 	if link, err := shortcut(); err == nil {
 		os.Remove(link)
 	}
-	// A running program can't be deleted, but it can be moved to the temporary files.
-	if tmp, err := os.MkdirTemp("", "gravelight"); err == nil {
-		os.Rename(p.exe(), filepath.Join(tmp, program))
+	for i := 0; ; i++ {
+		for _, f := range []string{p.exe(), p.exe() + ".old", p.exe() + ".new", p.note()} {
+			os.Remove(f)
+		}
+		err := os.Remove(p.dir)
+		if err == nil || os.IsNotExist(err) {
+			break
+		}
+		if i == 40 {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond) // the first half is still closing
 	}
-	for _, f := range []string{p.exe() + ".old", p.exe() + ".new", p.note()} {
-		os.Remove(f)
-	}
-	if err := os.Remove(p.dir); err != nil && !os.IsNotExist(err) {
-		return err
+	if os.Getenv("GRAVELIGHT_HOME") == "" {
+		registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
 	}
 	return nil
 }

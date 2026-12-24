@@ -45,6 +45,7 @@ jobs:
           Get-Content "$env:GRAVELIGHT_DATA\game.log"
           if ($p.ExitCode -ne 0) { throw 'the game did not start' }
       - name: Install the game, open it as Halo does, and remove it
+        timeout-minutes: 5
         working-directory: game
         env:
           GRAVELIGHT_DATA: ${{ runner.temp }}\gravelight-2
@@ -59,8 +60,10 @@ jobs:
           if ($link -ne $exe) { throw "the shortcut opens '$link'" }
           $p | Stop-Process -PassThru | Wait-Process
           Start-Sleep 1
-          $u = Start-Process $exe -ArgumentList '-uninstall' -PassThru -Wait
-          if ($u.ExitCode -ne 0 -or (Test-Path $env:GRAVELIGHT_HOME)) { throw 'the game was not removed' }
+          Start-Process $exe -ArgumentList '-uninstall' -RedirectStandardError "$env:RUNNER_TEMP\remove.log"
+          for ($i = 0; $i -lt 30 -and (Test-Path $env:GRAVELIGHT_HOME); $i++) { Start-Sleep 1 }
+          Get-Content "$env:RUNNER_TEMP\remove.log"
+          if (Test-Path $env:GRAVELIGHT_HOME) { Get-ChildItem $env:GRAVELIGHT_HOME; throw 'the game was not removed' }
       - name: Get Flutter
         shell: bash
         run: |

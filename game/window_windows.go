@@ -40,6 +40,9 @@ type rect struct{ left, top, right, bottom int32 }
 
 func tell(text string) {
 	log.Print(text)
+	if os.Getenv("GRAVELIGHT_HOME") != "" {
+		return // a test machine, where nobody closes a message
+	}
 	t, _ := windows.UTF16PtrFromString(text)
 	c, _ := windows.UTF16PtrFromString(title)
 	windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONERROR)

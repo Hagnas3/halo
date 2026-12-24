@@ -131,12 +131,17 @@ func main() {
 	install := flag.Bool("install", false, "install the game for this user, then open it")
 	here := flag.Bool("here", false, "open this copy without looking for a newer one")
 	remove := flag.Bool("uninstall", false, "remove the installed game, but keep the characters")
+	second := flag.Bool("clean", false, "the second half of -uninstall")
 	flag.Parse()
 	if *dev == "" {
 		os.Chdir(os.TempDir()) // a folder that a program works in can't be deleted
 	}
-	if *remove {
-		if err := uninstall(); err != nil {
+	if *remove || *second {
+		do := uninstall
+		if *second {
+			do = clean
+		}
+		if err := do(); err != nil {
 			tell(err.Error())
 			os.Exit(1)
 		}
