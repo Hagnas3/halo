@@ -54,9 +54,23 @@ export function hurt(f, dmg, type, o = {}) {
   if (f.block && !o.dot && f.block(n)) {
     G.fx.spray(f.x + Math.sin(f.rot) * 0.8, 1.2, f.z + Math.cos(f.rot) * 0.8, f.rot, 'phys', 6, 6);
     G.audio.hit('block', f.x, f.z);
+    f.bk = 1;
+    if (!f.heavy) {
+      f.kx += (Math.sin(n) * 2.4) / f.mass;
+      f.kz += (Math.cos(n) * 2.4) / f.mass;
+    }
     f.jolt(8 + (o.stun || 0) * 2);
     if (R() < 0.3) G.ui.float(f.x, f.top, f.z, 'Blocked', '#a0a8b0', 13);
     return 0;
+  }
+  // Caught on a weapon: most of it is gone.
+  const caught = f.parryT > 0 && !o.dot && !(f.stun > 0) && !(f.frozen > 0) && Math.abs(angDiff(f.rot + Math.PI, n)) < 1.1;
+  if (caught) {
+    v *= 0.35;
+    f.bk = 1;
+    G.fx.spray(f.x + Math.sin(f.rot) * 0.6, 1.3 * f.scale, f.z + Math.cos(f.rot) * 0.6, f.rot, 'phys', 7, 6);
+    G.audio.hit('block', f.x, f.z);
+    if (R() < 0.5) G.ui.float(f.x, f.top, f.z, 'Parried', '#c0c8d0', 13);
   }
   if (own && !o.dot && !o.minion) {
     crit = o.crit || p.sure || R() * 100 < s.crit + (o.critUp || 0);
@@ -99,7 +113,9 @@ export function hurt(f, dmg, type, o = {}) {
   if (!o.dot) {
     f.flash = Math.min(1, 0.55 + (crit ? 0.45 : 0));
     f.hitAt = G.time;
-    const k = v / f.max;
+    const k = v / f.max,
+      firm = f.boss ? 0.3 : f.mass > 2 ? 0.55 : 1;
+    if (!caught) f.flinch = { t: 0, len: 0.26 + 0.2 * clamp(k * 2), a: angDiff(f.rot, n), k: Math.min(1.15, 0.45 + k * 2 + (crit ? 0.3 : 0)) * firm };
     if (type === 'phys') {
       G.fx.spray(f.x, 1 * f.scale, f.z, n, f.blood || 'blood', crit ? 14 : 7, crit ? 9 : 6);
       if (f.blood === 'blood' && R() < 0.4)
@@ -188,6 +204,7 @@ function die(f, type, o) {
   f.goneT = 0;
   f.hp = 0;
   f.act = null;
+  f.fell = angDiff(f.rot, o.dir ?? angTo(p, f)) + R.range(-0.5, 0.5);
   f.onDeath?.(type);
   G.audio.voice(f.boss ? f.id : f.def.name, 'die', f.x, f.z, f.scale / (f.def.scale || 1));
   if (f.boss) {

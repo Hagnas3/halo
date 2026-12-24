@@ -3,6 +3,7 @@ import { CONE, CRACK, DISC, FROST, HUE, LAVA, LINE, POISON, RUNE } from './fx.js
 import { after, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, strike, warn, warnDisc, zone } from './combat.js';
 import { GLOW } from './particles.js';
 import { foeDmg, foeLife } from './data.js';
+import { motion } from './moves.js';
 
 /** Takes turns: only a few enemies press the attack, and never all at the same
  * moment. The others circle, feint, and wait for an opening. */
@@ -39,9 +40,13 @@ export const Turns = {
   },
 };
 const fwd = (f, d) => ({ x: f.x + Math.sin(f.rot) * d, z: f.z + Math.cos(f.rot) * d });
+/** Moves that go from the left to the right. */
+const LEFT = new Set(['back', 'clawL']);
+/** n: the move or moves, which follow each other. step: how far it steps into the blow. */
 const swipe = (range, half, m, type, o = {}) => ({
-  n: o.n || 'swing',
+  n: o.n || ['clawR', 'clawL'],
   range,
+  step: 0.45,
   wind: 0.5,
   rec: 0.45,
   cd: 1.1,
@@ -51,7 +56,7 @@ const swipe = (range, half, m, type, o = {}) => ({
       { kind: CONE, x: f.x, z: f.z, r: range + 0.6, h: half, rot: f.rot },
       this.wind,
       () => {
-        G.fx.arc(f.x, f.z, f.rot, range + 0.6, half, o.c || '#ff9070', { y: f.scale, k: 1 });
+        G.fx.arc(f.x, f.z, f.rot, range + 0.6, half, o.c || '#ff9070', { y: f.scale, k: 1, dir: LEFT.has(f.at?.n) ? -1 : 1 });
         for (const t of allies()) if (inCone(f, t, f.rot, range + 0.6, half)) strike(t, f.dmg * m, type, f);
         G.audio.whoosh(0.8, f.x, f.z);
       },
@@ -145,19 +150,17 @@ const charged = (range, r, type, o = {}) => ({
   },
 });
 
-export const FOES = {
-  husk: {
-    rig: 'husk',
-    life: 1,
-    dmg: 1,
-    speed: 3.1,
-    r: 0.5,
-    mass: 1,
-    attacks: [
-      swipe(1.7, 0.8, 1, 'phys', { wind: 0.5, chain: 0.4 }),
-      charged(1.9, 2.5, 'phys'),
+/** Fighting with what is in the hands: how it is held, how it moves, how often it
+ * stops a blow, and what it can do with it. */
+const hands = (hold, attacks, o = {}) => ({ hold, attacks, parry: 0.2, ...o });
+const HUSK = {
+  claws: hands(
+    'claws',
+    [
+      swipe(1.7, 0.8, 1, 'phys', { n: ['clawR', 'clawL', 'rend'], chain: 0.5 }),
+      charged(1.9, 2.5, 'phys', { n: 'rend' }),
       {
-        n: 'leap',
+        n: 'pounce',
         range: 5.5,
         min: 3,
         wind: 0.6,
@@ -167,14 +170,126 @@ export const FOES = {
           warn(
             { kind: LINE, x: f.x, z: f.z, r: 1.3, len: 5, rot: f.rot },
             0.6,
-            () => {
-              f.dash = { rot: f.rot, v: 17, t: 0.28, dmg: 1.3 };
-            },
+            () => (f.dash = { rot: f.rot, v: 17, t: 0.28, dmg: 1.3, arc: 0.7 }),
             f,
           );
         },
       },
     ],
+    { parry: 0.06 },
+  ),
+  axe: hands('one', [
+    swipe(1.9, 0.8, 1.1, 'phys', { n: ['chop', 'slash', 'back'], wind: 0.55, chain: 0.4 }),
+    charged(1.9, 2.4, 'phys', { n: 'chop' }),
+  ]),
+  rusty: hands('one', [swipe(1.9, 0.9, 1, 'phys', { n: ['slash', 'back', 'chop'], wind: 0.5, chain: 0.5 })], { parry: 0.26 }),
+  club: hands('one', [swipe(1.8, 0.7, 1.15, 'phys', { n: ['chop', 'slash'], wind: 0.6, chain: 0.3 }), charged(1.9, 2.4, 'phys', { n: 'chop' })]),
+  spear: hands(
+    'spear',
+    [
+      swipe(2.7, 0.24, 1.1, 'phys', { n: 'stab', wind: 0.55, rec: 0.55, step: 0.7, chain: 0.35 }),
+      swipe(2.3, 1, 0.8, 'phys', { n: 'sweep', wind: 0.65, cd: 4 }),
+    ],
+    {
+      parry: 0.24,
+    },
+  ),
+  maul: hands(
+    'great',
+    [swipe(2.2, 1.2, 1.25, 'phys', { n: 'sweep', wind: 0.75, rec: 0.7, step: 0.6, cd: 1.6 }), charged(2.1, 2.6, 'phys', { n: 'smash', wind: 1.3 })],
+    { slow: 0.84 },
+  ),
+};
+const SHIELD = {
+  sword: swipe(2.2, 0.5, 1.3, 'phys', { n: ['jab', 'slash'], wind: 0.6, rec: 0.8 }),
+  spear: swipe(2.7, 0.26, 1.2, 'phys', { n: 'jab', wind: 0.6, rec: 0.75 }),
+  axe: swipe(2, 0.8, 1.4, 'phys', { n: ['chop', 'back'], wind: 0.65, rec: 0.8 }),
+  mace: swipe(2, 0.75, 1.4, 'phys', { n: ['chop', 'slash'], wind: 0.68, rec: 0.8 }),
+};
+/** How likely a piece of armour is, by level and rank. */
+const luck = (f) => clamp(0.06 + ((f.lvl - 1) / 8) * 0.16 + f.elite * 0.3);
+const some = (f, k, ...l) => l.filter(() => R() < luck(f) * k);
+/** What each kind brings to a fight. Gives { hands, kit }. */
+const ARMS = {
+  husk(f) {
+    const w = R.pick(
+        f.lvl < 3 && !f.elite ? ['claws', 'claws', 'claws', 'club', 'rusty'] : ['claws', 'claws', 'club', 'rusty', 'axe', 'axe', 'spear', 'maul'],
+      ),
+      kit = some(f, 1, 'mail', 'pad', 'padL', 'bracer', 'bracerL', 'belt', 'furs'),
+      shield = HUSK[w].hold === 'one' && R() < 0.16 + luck(f) * 0.4;
+    if (R() < luck(f)) kit.push('greaveL', 'greaveR');
+    if (R() < 0.12 + luck(f)) kit.push(f.elite === 2 ? 'horns' : R.pick(['cap', 'cap', 'hood', 'horns']));
+    if (w !== 'claws') kit.push(w);
+    if (shield) kit.push('round');
+    return { hands: shield ? { ...HUSK[w], hold: 'shield', parry: 0.5 } : HUSK[w], kit };
+  },
+  archer: (f) => ({
+    hands: { hold: 'bow' },
+    kit: [R.pick(['longbow', 'bonebow']), 'strA', 'strB', 'arrow', 'quiver', ...some(f, 1.4, 'cloak', 'pad', 'bracerL', 'belt', 'hood')],
+  }),
+  shield(f) {
+    const [w, s] = R.pick([
+      ['sword', 'tower'],
+      ['axe', 'round'],
+      ['spear', 'kite'],
+      ['mace', 'kite'],
+      ['sword', 'round'],
+    ]);
+    return {
+      hands: { hold: 'shield', attacks: [SHIELD[w], f.def.attacks[1]] },
+      kit: [w, s, ...some(f, 1.4, 'plume', 'belt'), ...(R() < 0.5 ? ['greaveL', 'greaveR'] : [])],
+    };
+  },
+  brute(f) {
+    const w = R.pick(['fists', 'log', 'maul', 'greataxe']),
+      kit = some(f, 1.3, 'shoulder', 'chains', 'plates');
+    if (R() < 0.6) kit.push('cuffL', 'cuffR');
+    if (w === 'fists') return { hands: { hold: 'fists', parry: 0.12 }, kit };
+    kit.push(w);
+    const [slam, rush] = f.def.attacks;
+    return {
+      hands: hands('great', [{ ...slam, n: 'smash' }, rush, swipe(2.9, 1.25, 0.9, 'phys', { n: 'sweep', wind: 0.8, rec: 0.75, step: 0.7, cd: 3 })], {
+        parry: 0.12,
+      }),
+      kit,
+    };
+  },
+  imp: (f) =>
+    R() < 0.4
+      ? { hands: { hold: 'one' }, kit: ['fork', 'ember', ...some(f, 0.8, 'pad', 'belt')] }
+      : { hands: { hold: 'claws' }, kit: ['ember', ...some(f, 0.8, 'pad', 'belt')] },
+  acolyte: () => ({ hands: { hold: 'staff' }, kit: [R.pick(['staff', 'staff', 'censer'])] }),
+  wraith(f) {
+    if (R() < 0.55) return { hands: { hold: 'claws' }, kit: [] };
+    return {
+      hands: { hold: 'scythe', attacks: [swipe(2.4, 1.15, 1.1, 'shadow', { n: 'sweep', wind: 0.55, c: '#90a0ff' }), f.def.attacks[1]] },
+      kit: ['scythe', ...some(f, 0.6, 'crown')],
+    };
+  },
+  sentinel(f) {
+    const w = R() < 0.6,
+      s = R() < 0.4;
+    return {
+      hands: {
+        hold: s ? 'shield' : w ? 'one' : 'fists',
+        parry: s ? 0.45 : 0.1,
+        attacks: [w ? { ...f.def.attacks[0], n: ['slash', 'chop'] } : f.def.attacks[0], f.def.attacks[1]],
+      },
+      kit: [...(w ? ['glaive'] : []), ...(s ? ['ice'] : [])],
+    };
+  },
+  bloater: () => (R() < 0.5 ? { hands: { hold: 'one' }, kit: ['cleaver', 'hook'] } : { hands: {}, kit: R() < 0.5 ? ['hook'] : [] }),
+};
+
+export const FOES = {
+  husk: {
+    rig: 'husk',
+    life: 1,
+    dmg: 1,
+    speed: 3.1,
+    r: 0.5,
+    mass: 1,
+    attacks: HUSK.claws.attacks,
   },
   gnawer: {
     rig: 'gnawer',
@@ -336,9 +451,9 @@ export const FOES = {
     gib: '#5c6470',
     block: (f, n) => !(f.stun > 0) && !(f.frozen > 0) && !f.at && Math.abs(angDiff(f.rot + Math.PI, n)) < 1.05,
     attacks: [
-      swipe(2.2, 0.5, 1.3, 'phys', { n: 'thrust', wind: 0.6, rec: 0.8 }),
+      SHIELD.sword,
       {
-        n: 'swing2',
+        n: 'bash',
         range: 4,
         min: 1.5,
         wind: 0.65,
@@ -433,7 +548,7 @@ export const FOES = {
     gib: '#28443c',
     attacks: [
       {
-        n: 'cast',
+        n: 'invoke',
         range: 12,
         wind: 0.8,
         rec: 0.6,
@@ -505,7 +620,7 @@ export const FOES = {
         },
       },
       {
-        n: 'gore',
+        n: 'rush',
         range: 12,
         min: 4.5,
         wind: 1.05,
@@ -546,7 +661,7 @@ export const FOES = {
     blood: 'shadow',
     gib: '#30305c',
     attacks: [
-      swipe(2.0, 0.9, 1, 'shadow', { wind: 0.45, c: '#90a0ff' }),
+      swipe(2.0, 0.9, 1, 'shadow', { n: ['clawR', 'clawL', 'rend'], wind: 0.45, c: '#90a0ff' }),
       {
         n: 'cast',
         range: 11,
@@ -576,7 +691,7 @@ export const FOES = {
             f.z = f.next.z;
             f.away = f.immune = false;
             f.rot = angTo(f, t);
-            f.begin(f.def.attacks[0]);
+            f.begin(f.attacks[0]);
           });
         },
       },
@@ -597,7 +712,7 @@ export const FOES = {
     gib: '#702818',
     attacks: [
       {
-        n: 'cast',
+        n: 'throw',
         range: 11,
         wind: 0.5,
         rec: 0.4,
@@ -607,8 +722,8 @@ export const FOES = {
             x = t.x + (t.vx || 0) * 0.5,
             z = t.z + (t.vz || 0) * 0.5;
           warnDisc(x, z, 1.5, 1.15, f.dmg, 'fire', null, { c: '#ff7020', shake: 0.08, then: () => burning(x, z, 1.3, 2.6, f.dmg * 0.4, f) });
-          after(0.4, () => {
-            if (!f.gone) arcShot(f, x, z, 0.75, 'ember', 1.7);
+          after(0.5, () => {
+            if (!f.gone) arcShot(f, x, z, 0.65, 'ember', 1.7);
           });
         },
       },
@@ -629,7 +744,7 @@ export const FOES = {
     blood: 'cold',
     gib: '#80b8e0',
     attacks: [
-      swipe(2.6, 0.9, 1, 'cold', { n: 'swing', wind: 0.7, c: '#a0e0ff' }),
+      swipe(2.6, 0.9, 1, 'cold', { n: ['clawR', 'clawL'], wind: 0.7, c: '#a0e0ff' }),
       {
         n: 'slam',
         range: 9,
@@ -713,7 +828,7 @@ export const FOES = {
           });
         }
       } else {
-        f.rot = turnTo(f.rot, angTo(f, t), 4 * dt);
+        f.steer(angTo(f, t), 4, dt);
         if (f.wt <= 0) {
           f.sink = true;
           f.immune = true;
@@ -944,6 +1059,7 @@ export class Foe {
       seed: (seed += 0.37),
       walk: R() * 6,
       run: 0,
+      woke: false,
       kx: 0,
       kz: 0,
       cds: new Map(),
@@ -971,11 +1087,27 @@ export class Foe {
       d.onDeath?.(this, t);
       for (const x of this.traits) x.death?.(this);
     };
+    this.arm();
     d.init?.(this);
+  }
+  /** Weapons and armour. More of both with rank and level, and armour helps a little. */
+  arm() {
+    const a = ARMS[this.def.rig]?.(this);
+    this.attacks = a?.hands.attacks || this.def.attacks;
+    if (!a) return;
+    this.kit = a.kit;
+    this.hold = a.hands.hold;
+    this.parry = a.hands.parry || 0;
+    const n = a.kit.filter((k) => /mail|plate|pad|greaveL|cap|horns|shoulder|bracer/.test(k)).length;
+    this.max = this.hp *= (1 + n * 0.04) / (this.worn || 1);
+    this.speed *= (a.hands.slow || 1) / (this.heft || 1);
+    this.worn = 1 + n * 0.04;
+    this.heft = a.hands.slow || 1;
   }
   /** 1: a stronger pack member, 2: its leader with special traits. */
   promote(tier) {
     this.elite = tier;
+    this.arm();
     const n = tier === 2 ? (this.lvl > 20 ? 3 : this.lvl > 8 ? 2 : 1) : 0;
     this.max = this.hp *= tier === 2 ? 4.5 : 1.9;
     this.dmg *= tier === 2 ? 1.35 : 1.15;
@@ -1015,18 +1147,38 @@ export class Foe {
     }
   }
   begin(a) {
-    this.at = { a, t: 0, len: a.wind + a.rec };
+    const n = Array.isArray(a.n) ? a.n[(this.blow = (this.blow || 0) + 1) % a.n.length] : a.n;
+    this.at = { a, n, t: 0, len: a.wind + a.rec };
+    this.play = null;
+    this.parryT = 0;
     this.cds.set(a, a.cd * R.range(0.85, 1.3));
     if (this.def.veil) this.fade = 0;
     a.start(this);
   }
+  /** Walks. Bodies have weight: they take a moment to get going, and to stop. */
   drive(dir, k, dt) {
     const v = this.speed * k * (this.chill > 0 ? 0.6 : 1) * (this.hex > 0 ? 0.75 : 1);
-    this.x += Math.sin(dir) * v * dt;
-    this.z += Math.cos(dir) * v * dt;
-    this.run = damp(this.run, Math.min(1, k), 9, dt);
-    this.walk += (v * dt * 2.6) / this.scale;
+    this.glide(Math.sin(dir) * v, Math.cos(dir) * v, 8, dt);
     this.moved = true;
+  }
+  glide(vx, vz, k, dt) {
+    this.ux = damp(this.ux || 0, vx, k, dt);
+    this.uz = damp(this.uz || 0, vz, k, dt);
+    this.x += this.ux * dt;
+    this.z += this.uz * dt;
+  }
+  /** Turns towards dir: the turn gathers speed and runs out, instead of starting and ending at once. */
+  steer(dir, max, dt) {
+    const d = angDiff(this.rot, dir),
+      want = clamp(d * 8, -max, max),
+      acc = max * 9 * dt;
+    this.spin = (this.spin || 0) + clamp(want - (this.spin || 0), -acc, acc);
+    const by = this.spin * dt;
+    if (by * d > 0 && Math.abs(by) > Math.abs(d)) {
+      this.rot = dir;
+      this.spin *= 0.4;
+    } else this.rot += by;
+    this.steered = true;
   }
   pick() {
     let b = null,
@@ -1044,6 +1196,24 @@ export class Foe {
 
   /** Returns false once the body can be forgotten. */
   update(dt) {
+    this.steered = false;
+    const on = this.live(dt);
+    if (!this.steered) this.spin = 0;
+    if (this.gone || this.coming || this.frozen > 0) {
+      this.mx = this.x;
+      this.mz = this.z;
+      this.mr = this.rot;
+      if (this.gone) {
+        this.run = damp(this.run, 0, 5, dt);
+        this.amp = damp(this.amp || 0, 0, 5, dt);
+        this.alert = damp(this.alert || 0, 0, 3, dt);
+        this.gd = this.bk = 0;
+        this.clock += dt * 0.2 * (1 - this.dead);
+      }
+    } else motion(this, dt, this.def.rig);
+    return on;
+  }
+  live(dt) {
     this.flash = damp(this.flash || 0, 0, 12, dt);
     if (this.gone) {
       this.goneT += dt;
@@ -1060,7 +1230,6 @@ export class Foe {
       this.fade = clamp(1.15 - u * 1.15);
       this.y = this.def.float || c.air ? 0 : -this.top * 0.55 * (1 - u) ** 2;
       this.act = null;
-      this.run = 0;
       if (u >= 1) {
         this.coming = null;
         this.fade = this.y = 0;
@@ -1125,7 +1294,7 @@ export class Foe {
     if (this.stun > 0) {
       this.stun -= dt;
       this.act = { n: 'stun', t: 1 - this.stun / (this.stunMax || 1) };
-      this.run = 0;
+      this.guarding = false;
       if (R() < dt * 6)
         G.fx.p.emit({
           p: [this.x + Math.cos(this.clock * 6) * 0.4, this.top, this.z + Math.sin(this.clock * 6) * 0.4],
@@ -1142,12 +1311,16 @@ export class Foe {
     }
     const far = dist(this, p);
     if (!this.woke) {
-      this.run = 0;
       this.act = null;
       if (far < (this.def.wakes || 13) && !p.dead && G.world.sees(this, p)) {
         this.woke = true;
+        this.eye = angTo(this, p);
+        if (R() < 0.35 && !this.boss) this.boast();
         if (R() < 0.6) G.audio.voice(this.def.name, 'wake', this.x, this.z, this.scale / (this.def.scale || 1));
-      } else return true;
+      } else {
+        if (far < 24 && !this.boss) this.loiter(dt);
+        return true;
+      }
       if (this.pack) for (const f of this.pack) if (!f.woke) after(R() * 0.5, () => (f.woke = true));
     }
     // Nobody stays stuck inside a wall.
@@ -1163,7 +1336,7 @@ export class Foe {
     this.think(dt);
     this.def.tick?.(this, dt);
     for (const t of this.traits) t.tick?.(this, dt);
-    if (!this.moved) this.run = damp(this.run, 0, 9, dt);
+    if (!this.moved && (this.ux || this.uz)) this.glide(0, 0, 11, dt);
     if (!this.hop) G.world.collide(this);
     return true;
   }
@@ -1175,10 +1348,14 @@ export class Foe {
     if (!t || G.player.dead) {
       this.at = null;
       this.act = null;
+      this.eye = null;
+      this.guarding = false;
       return;
     }
     const d = dist(this, t) - this.r - t.r,
       dir = angTo(this, t);
+    this.eye = dir;
+    this.guarding = false;
     if (this.dash) {
       this.charge(dt);
       return;
@@ -1188,7 +1365,7 @@ export class Foe {
         lock = s.a.wind * 0.62;
       s.t += dt;
       // Turns with its target at first, then commits. A glint marks that moment.
-      if (s.t < lock) this.rot = turnTo(this.rot, dir, (this.def.slowTurn || 4.5) * dt);
+      if (s.t < lock) this.steer(dir, this.def.slowTurn || 4.5, dt);
       else if (!s.lit) {
         s.lit = true;
         G.fx.p.emit({ p: [this.x, this.top * 0.92, this.z], life: 0.2, s0: 0.5 * this.scale, s1: 0.1, c0: col('#fff0d0', 0.9), k: 6, spin: 4 });
@@ -1197,7 +1374,13 @@ export class Foe {
         this.gather = s.t / s.a.wind;
         if (R() < dt * 26) G.fx.motes(this.x, 1.1 * this.scale, this.z, 1.5, 1, s.a.big === 'phys' ? 'fire' : s.a.big);
       } else this.gather = 0;
-      this.act = { n: s.a.n, t: s.t < s.a.wind ? (0.5 * s.t) / s.a.wind : 0.5 + (0.5 * (s.t - s.a.wind)) / s.a.rec };
+      // A step into the blow.
+      if (s.a.step && s.t > s.a.wind * 0.62 && s.t < s.a.wind && d > 0.2) {
+        const v = (s.a.step * this.scale) / (s.a.wind * 0.38);
+        this.x += Math.sin(this.rot) * v * dt;
+        this.z += Math.cos(this.rot) * v * dt;
+      }
+      this.act = { n: s.n, t: s.t < s.a.wind ? (0.5 * s.t) / s.a.wind : 0.5 + (0.5 * (s.t - s.a.wind)) / s.a.rec };
       if (s.t >= s.len) {
         this.at = null;
         this.act = null;
@@ -1215,6 +1398,11 @@ export class Foe {
       this.def.think(this, dt, t, d);
       return;
     }
+    if (this.play) {
+      this.steer(dir, 4, dt);
+      this.playOn(dt);
+      return;
+    }
     const def = this.def,
       me = t === G.player,
       // Walk: straight when the way is clear, otherwise follow the paths.
@@ -1223,10 +1411,12 @@ export class Foe {
     if (this.turnT > 0 && (this.turnT -= dt) <= 0) this.rest(q);
     if (me && see && d < 9) this.evade(dt, d);
     if (this.dash) return;
+    const faced = Math.abs(angDiff(this.rot, dir)) < 0.75;
+    if (me && see) this.brace(dt, d, faced);
     const mine = def.free || !me || def.keep || this.turnT > 0;
     if (!mine && this.wait <= 0 && see && d < 8.5 && Turns.ask(this)) this.turnT = 4;
-    if ((mine || this.turnT > 0) && (this.wait <= 0 || this.turnT > 0) && d < 14 && see) {
-      const l = def.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0));
+    if ((mine || this.turnT > 0) && (this.wait <= 0 || this.turnT > 0) && d < 14 && see && faced) {
+      const l = this.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0));
       if (l.length && (!me || !def.keep || Turns.ask(this, 'far'))) {
         const big = l.find((a) => a.big),
           rest = l.filter((a) => a !== big);
@@ -1238,18 +1428,21 @@ export class Foe {
     let go = see ? dir : G.world.way2player(this),
       k = 1;
     if (go == null) {
-      this.rot = turnTo(this.rot, dir, 5 * dt);
+      this.steer(dir, 5, dt);
       return;
     }
     this.side ||= R() < 0.5 ? 1 : -1;
     if (see && (this.backT = (this.backT || 0) - dt) > 0 && d < 9) {
       // Just struck: out of reach again.
       go = dir + Math.PI + this.side * 0.7;
-      k = def.runs ? 1.1 : 0.6;
+      k = def.runs ? 1.1 : 0.85;
     } else if (def.keep && see) {
       const [a, b] = def.keep;
-      if (d < a) go = dir + Math.PI + this.side * 0.4;
-      else if (d < b) {
+      if (d < a - 2) this.fleeT = 0.7;
+      if (d < a) {
+        go = dir + Math.PI + this.side * 0.4;
+        k = d < a - 2 || this.fleeT > 0 ? 1 : 0.8;
+      } else if (d < b) {
         go = dir + this.side * 1.45;
         k = 0.45;
         if (R() < dt * 0.3) this.side *= -1;
@@ -1271,8 +1464,57 @@ export class Foe {
           sz += (dz / e) * (1 - e / m) * 1.6;
         }
       }
-    if (k > 0.02) this.drive(Math.atan2(sx, sz), k, dt);
-    this.rot = turnTo(this.rot, def.runs && this.backT > 0 ? go : dir, (def.slowTurn || 7) * dt);
+    const way = Math.atan2(sx, sz),
+      off = Math.abs(angDiff(dir, way));
+    this.fleeT = (this.fleeT || 0) - dt;
+    // It looks where it goes when that is far, and keeps its eyes and its guard on you when near.
+    const face = k < 0.05 || (off < 0.5 && see) ? dir : !see || d > 8 || this.fleeT > 0 || (def.runs && this.mood !== 'stare') ? way : dir;
+    if (this.parryT > 0) k *= 0.25;
+    if (k > 0.02) {
+      // Nobody walks backwards or sideways as fast as ahead.
+      const a = def.float ? 0 : Math.abs(angDiff(this.rot, way));
+      // Four legs go where the head points, so their turns are curves.
+      if (def.runs && face === way) this.drive(this.rot, k * clamp(Math.cos(a) + 0.25, 0.12, 1), dt);
+      else this.drive(way, k * (a > 2 ? 0.55 : a > 1 ? 0.75 : 1), dt);
+    }
+    this.steer(face, def.slowTurn || (def.runs ? 6.5 : 5.5), dt);
+  }
+  /** Before it has seen anybody: it stands, looks about, and wanders a few steps. */
+  loiter(dt) {
+    this.home ||= { x: this.x, z: this.z };
+    if ((this.idleT = (this.idleT ?? R() * 4) - dt) < 0) {
+      this.idleT = R.range(2, 5.5);
+      this.stroll = R() < 0.45 && !this.def.think;
+      this.idleTo = dist(this, this.home) > 1.6 ? angTo(this, this.home) : this.rot + R.range(-1.9, 1.9);
+    }
+    this.eye = this.rot + Math.sin(this.clock * 0.8 + this.seed) * 0.8;
+    if (this.stroll && this.idleT > 1.2) {
+      const x = this.x + Math.sin(this.rot) * 0.9,
+        z = this.z + Math.cos(this.rot) * 0.9;
+      this.eye = this.idleTo;
+      if (G.world.free(x, z)) {
+        this.drive(this.rot, 0.3, dt);
+        G.world.collide(this);
+      }
+    }
+    if (this.idleTo != null) this.steer(this.idleTo, 1.8, dt);
+  }
+  /** Shows off: a roar, a weapon in the air. */
+  boast() {
+    if (this.def.think || !['claws', 'one', 'great', 'fists', 'shield', 'spear'].includes(this.hold)) return;
+    this.anim('roar', 0.95);
+    G.audio.voice(this.def.name, 'wake', this.x, this.z, this.scale / (this.def.scale || 1));
+  }
+  /** Sees a blow coming and brings something in its way. */
+  brace(dt, d, faced) {
+    const p = G.player,
+      n = p.now;
+    this.parryT = (this.parryT || 0) - dt;
+    if (this.parry && n && n !== this.sawP) {
+      this.sawP = n;
+      if (d < 4 && faced && Math.abs(angDiff(p.rot, angTo(p, this))) < 0.6 && R() < this.parry) this.parryT = R.range(0.5, 0.8);
+    }
+    this.guarding = faced && (this.parryT > 0 || (!!this.def.block && d < 6.5));
   }
   /** Gives the turn away and breathes for a moment. */
   rest(q = 1) {
@@ -1292,6 +1534,7 @@ export class Foe {
       this.mood = r < 0.24 ? 'stare' : r < 0.42 ? 'feint' : 'circle';
       this.moodT = this.mood === 'feint' ? 0.42 : R.range(0.6, 1.7);
       if (R() < 0.35) this.side *= -1;
+      if (this.mood === 'stare' && R() < 0.22) this.boast();
       if (def.behind && t.rot != null) this.side = angDiff(angTo(t, this), t.rot + Math.PI) > 0 ? -1 : 1;
     }
     if (def.guards) {
@@ -1337,9 +1580,9 @@ export class Foe {
     this.x += Math.sin(c.rot) * c.v * dt;
     this.z += Math.cos(c.rot) * c.v * dt;
     this.rot = c.face ?? c.rot;
-    this.run = 1;
     this.moved = true;
-    this.walk += dt * 16;
+    this.ux = this.uz = 0;
+    if (c.arc) this.y = Math.sin(clamp(c.t / (c.t0 ??= c.t + dt)) * Math.PI) * c.arc;
     if (c.soft) this.y = Math.max(0, Math.sin(clamp(c.t / 0.18) * Math.PI)) * 0.45;
     if (c.dust) G.fx.smoke(this.x, 0.1, this.z, '#4c4038', 1, 0.6, 0.9, 1, 0.8);
     c.seen ||= new Set();
@@ -1362,7 +1605,7 @@ export class Foe {
       c.end?.(false);
     }
     if (!this.dash) {
-      if (c.soft) this.y = 0;
+      if (c.soft || c.arc) this.y = 0;
       else if (!this.boss && !this.at) this.rest();
       else this.wait = 0.4;
     }
@@ -1421,6 +1664,10 @@ export class Minion {
       r: 0.4,
       raised: true,
       bow,
+      hold: bow ? 'bow' : 'one',
+      kit: bow ? ['bonebow', 'strA', 'strB', 'arrow'] : ['runed'],
+      woke: true,
+      speed: 6.4,
       rot: p.rot,
       clock: R() * 9,
       seed: R() * 9,
@@ -1447,6 +1694,10 @@ export class Minion {
     G.fx.embers(this.x, 0.6, this.z, 0.5, 12, 'shadow');
   }
   update(dt) {
+    this.live(dt);
+    if (!this.gone) motion(this, dt, this.wolf ? 'wolf' : 'skeleton');
+  }
+  live(dt) {
     this.clock += dt;
     this.flash = damp(this.flash, 0, 10, dt);
     this.up = Math.min(1, this.up + dt * 1.6);
@@ -1473,8 +1724,8 @@ export class Minion {
     this.wait -= dt;
     if (this.at != null) {
       this.at += dt / 0.7;
-      this.act = { n: this.bow ? 'bow' : this.wolf ? 'bite' : 'swing', t: this.at };
-      if (t) this.rot = turnTo(this.rot, angTo(this, t), 8 * dt);
+      this.act = { n: this.bow ? 'bow' : this.wolf ? 'bite' : this.blow % 2 ? 'slash' : 'back', t: this.at };
+      if (t) this.rot = turnTo(this.rot, angTo(this, t), 11 * dt);
       if (this.at >= 0.5 && !this.did) {
         this.did = true;
         if (this.bow)
@@ -1509,7 +1760,7 @@ export class Minion {
         if (this.wait <= 0) {
           this.at = 0;
           this.did = false;
-          this.rot = angTo(this, t);
+          this.blow = (this.blow || 0) + 1;
         }
       } else go = angTo(this, t);
     } else if (home > 3.5) go = angTo(this, p);
@@ -1527,12 +1778,11 @@ export class Minion {
           }
         }
       go = Math.atan2(sx, sz);
-      this.x += Math.sin(go) * (this.pace || 6.4) * dt;
-      this.z += Math.cos(go) * (this.pace || 6.4) * dt;
+      this.x += Math.sin(go) * this.speed * dt;
+      this.z += Math.cos(go) * this.speed * dt;
       this.rot = turnTo(this.rot, go, 9 * dt);
-      this.walk += dt * 14;
     }
-    this.run = damp(this.run, go != null ? 1 : 0, 9, dt);
+    this.eye = t ? angTo(this, t) : null;
     G.world.collide(this);
   }
   draw() {
@@ -1548,7 +1798,7 @@ export class Wolf extends Minion {
       wolf: true,
       great,
       left: 15,
-      pace: great ? 8.5 : 9.5,
+      speed: great ? 8.5 : 9.5,
       scale: great ? 1.9 : 1.25,
       dust: '#9098a8',
       wait: 0.2,

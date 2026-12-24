@@ -13,6 +13,8 @@ export const U = {
   uTime: { value: 0 },
   uFocus: { value: new T.Vector3() },
   uCut: { value: 1 },
+  /** The clear circle around the hero: middle and radius in pixels of the land. */
+  uHole: { value: new T.Vector3() },
   uRim: { value: new T.Color(0.25, 0.32, 0.45) },
   uDark: { value: 0 },
   uGlow: { value: 1 },
@@ -82,17 +84,18 @@ export function matter({ figure = false, cut = false, rough = 0.82, metal = 0.05
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim,uFocus;uniform float uTime,uCut,uGlow;${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
+        `#include <common>\nvarying float vGlow;varying vec3 vP;uniform vec3 uRim,uFocus;uniform float uTime,uCut,uGlow;uniform vec3 uHole;${figure ? 'varying vec4 vFx;' : ''}${NOISE}`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
         `
-${cut ? 'vec3 fp=-vViewPosition;float fd=fp.z-uFocus.z;if(uCut>.5&&fd>1.2){vec2 q=(fp.xy/-fp.z-uFocus.xy/-uFocus.z)*-uFocus.z;float o=smoothstep(4.6,2.2,length(q*vec2(1.,.8)));vec2 dp=mod(gl_FragCoord.xy,4.);float b=fract((dp.x+dp.y*2.6)*.38);if(o*.93>b)discard;}' : ''}
+${cut ? 'float ring=0.;if(uCut>.5&&-vViewPosition.z-uFocus.z>1.2){float o=length(floor(gl_FragCoord.xy)-uHole.xy);if(o<uHole.z)discard;ring=step(o,uHole.z+1.);}' : ''}
 ${figure ? 'float dn=vn(vP.xy*2.+vP.z*1.7)*.7+vn(vP.zy*5.)*.3;float de=vFx.z*1.15-dn;if(vFx.z>0.&&de>0.)discard;' : ''}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `
+${cut ? 'if(ring>.5){diffuseColor.rgb=vec3(.02,.017,.014);}' : ''}
 totalEmissiveRadiance+=diffuseColor.rgb*min(vGlow,1.6)*.7*(.35+.65*uGlow);
 float rim=pow(1.-clamp(dot(normalize(normal),normalize(vViewPosition)),0.,1.),3.);
 totalEmissiveRadiance+=uRim*rim*${figure ? '1.' : '.25'}*(.15+diffuseColor.rgb);
@@ -381,6 +384,17 @@ export class Gfx {
     shadows.autoUpdate = true;
     cam.layers.set(0);
     cam.setViewOffset(w, h, 0, 0, f.uWorldN.value.x, f.uWorldN.value.y);
+    // A round window around the hero through whatever stands in front, in whole pixels.
+    const c = this._c || (this._c = new T.Vector3()),
+      hole = U.uHole.value;
+    c.set(G.player?.x ?? this.look.x, 1, G.player?.z ?? this.look.z);
+    const far = -U.uFocus.value.z || 1;
+    c.project(cam);
+    hole.set(
+      Math.round((c.x / 2 + 0.5) * f.uWorldR.value.x),
+      Math.round((c.y / 2 + 0.5) * f.uWorldR.value.y),
+      Math.round(((3.1 / (Math.tan((cam.fov * Math.PI) / 360) * far)) * h * f.uWorldR.value.y) / f.uWorldN.value.y / 2),
+    );
     r.setRenderTarget(this.world);
     r.setClearColor(this.sky, 1);
     r.clear();

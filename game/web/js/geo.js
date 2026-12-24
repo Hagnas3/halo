@@ -148,3 +148,5 @@ export const geo = (fn) => {
   return g.done();
 };
 export const vary = (seed) => rng(seed * 7919 + 13);
+/** Eyes that read from far away. */
+export const eyes = (g, x, y, z, c, s = 0.035, k = 4) => g.mirror((m) => g.sph(s, { p: [m * x, y, z], c, glow: k, d: 0 }));

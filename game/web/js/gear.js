@@ -484,14 +484,47 @@ export const CRAFT = {
 export const engraveCost = (i) => 12 + i.il * 3,
   drillCost = (i) => 30 + i.il * 7,
   cutCost = (g) => 10 * g * g;
-export const salvage = (i) => Math.round([2, 6, 16, 60][i.rar] * (1 + i.il * 0.08));
-/** Characters from before runes and gems. */
+export const salvage = (i) => (i.st ? worth(i) * i.n : Math.round([2, 6, 16, 60][i.rar] * (1 + i.il * 0.08)));
+const worth = (s) => (s.st === 'heart' ? 40 : s.st === 'rune' ? (RUNE_TRAITS[s.k] ? 40 : 6) : 3 * gemOf(s.k)[1] ** 2);
+
+// The bag ----------------------------------------------------------------------
+/** Everything lies in one bag. Runes, gems and boss hearts of a kind share a cell:
+ * { st: 'rune' | 'gem' | 'heart', k: which, n: how many }. */
+export const BAG = 56;
+const pile = (c, st, k) => c.inv.find((i) => i.st === st && i.k === k);
+export const count = (c, st, k) => pile(c, st, k)?.n || 0;
+/** False when there is no room. Pass `force` where something would be lost otherwise. */
+export function give(c, st, k, n = 1, force) {
+  const p = pile(c, st, k);
+  if (p) p.n += n;
+  else if (c.inv.length < BAG || force) c.inv.push({ st, k, n });
+  else return false;
+  return true;
+}
+export function spend(c, st, k, n = 1) {
+  const p = pile(c, st, k);
+  if (p && (p.n -= n) <= 0) c.inv.splice(c.inv.indexOf(p), 1);
+}
+const ORDER = ['heart', 'rune', 'gem'];
+/** Gear by rarity and place, then hearts, runes and gems. */
+export const sortBag = (c) =>
+  c.inv.sort((a, b) => {
+    if (!a.st !== !b.st) return a.st ? 1 : -1;
+    if (!a.st) return b.rar - a.rar || a.slot.localeCompare(b.slot) || b.il - a.il;
+    if (a.st !== b.st) return ORDER.indexOf(a.st) - ORDER.indexOf(b.st);
+    if (a.st === 'rune') return RUNE_LIST.indexOf(b.k) - RUNE_LIST.indexOf(a.k);
+    return a.k.slice(0, -1).localeCompare(b.k.slice(0, -1)) || (a.k < b.k ? 1 : -1);
+  });
+/** Characters from older versions: styles and sockets, and runes that were kept apart. */
 export const fitOut = (c) => {
-  c.runes ||= {};
-  c.gems ||= {};
-  c.hearts ||= 0;
+  if (c.hearts) give(c, 'heart', 'heart', c.hearts, true);
+  for (const k in c.runes) if (c.runes[k] > 0) give(c, 'rune', k, c.runes[k], true);
+  for (const k in c.gems) if (c.gems[k] > 0) give(c, 'gem', k, c.gems[k], true);
+  delete c.runes;
+  delete c.gems;
+  delete c.hearts;
   for (const i of [...c.inv, ...Object.values(c.eq)])
-    if (i) {
+    if (i && !i.st) {
       styleOf(i);
       i.sok ||= [];
     }

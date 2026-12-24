@@ -1,242 +1,12 @@
 import * as T from '../lib/three.js';
-import { geo } from './geo.js';
+import { eyes, geo } from './geo.js';
+import { KIT } from './arms.js';
 import { clamp, smooth } from './util.js';
+import { act, add, biped, fallen, floaty, quad } from './moves.js';
 import { matter } from './gfx.js';
 import { outfit, outfitKey } from './outfit.js';
 
 const PI = Math.PI;
-/** Poses over an action, 0 to 1. The blow lands at 0.5. Each entry:
- * [time, {joint: [rx, ry, rz], joint_: [px, py, pz]}]. */
-const ACT = {
-  swing: [
-    [0, {}],
-    [0.38, { armR: [-2.2, 0.3, -0.7], foreR: [-0.9], torso: [-0.05, -0.7, 0], armL: [0.5, 0, 0.3], hips: [0, -0.25, 0] }],
-    [0.56, { armR: [-0.7, -0.5, 0.7], foreR: [-0.1], torso: [0.3, 0.75, 0], armL: [0.6, 0, 0.5], hips: [0, 0.3, 0] }],
-    [1, {}],
-  ],
-  swing2: [
-    [0, {}],
-    [0.38, { armR: [-1.5, -0.9, 0.9], foreR: [-0.7], torso: [0.05, 0.8, 0], hips: [0, 0.25, 0] }],
-    [0.56, { armR: [-1.3, 0.8, -0.8], foreR: [-0.1], torso: [0.15, -0.75, 0], armL: [0.6, 0, 0.4] }],
-    [1, {}],
-  ],
-  slam: [
-    [0, {}],
-    [0.4, { armR: [-2.9, 0, 0.2], armL: [-2.8, 0, -0.2], foreR: [-0.5], foreL: [-0.6], torso: [-0.45, 0, 0], hips_: [0, 0.12, 0] }],
-    [
-      0.53,
-      {
-        armR: [-0.7, 0, 0.35],
-        armL: [-0.7, 0, -0.35],
-        torso: [0.75, 0, 0],
-        hips_: [0, -0.28, 0.1],
-        legL: [-0.7],
-        shinL: [0.8],
-        legR: [0.5],
-        shinR: [0.4],
-      },
-    ],
-    [
-      0.75,
-      {
-        armR: [-0.7, 0, 0.35],
-        armL: [-0.7, 0, -0.35],
-        torso: [0.7, 0, 0],
-        hips_: [0, -0.25, 0.1],
-        legL: [-0.6],
-        shinL: [0.7],
-        legR: [0.4],
-        shinR: [0.4],
-      },
-    ],
-    [1, {}],
-  ],
-  thrust: [
-    [0, {}],
-    [0.38, { armR: [0.7, 0, -0.3], foreR: [-1.7], torso: [0, -0.6, 0] }],
-    [0.53, { armR: [-1.5, 0, 0], foreR: [0], torso: [0.25, 0.5, 0], hips_: [0, -0.08, 0.2], legL: [-0.6], legR: [0.5] }],
-    [1, {}],
-  ],
-  cast: [
-    [0, {}],
-    [0.36, { armR: [-2.4, 0, -0.5], armL: [-2.4, 0, 0.5], foreR: [-0.7], foreL: [-0.7], torso: [-0.25, 0, 0], head: [-0.2] }],
-    [0.53, { armR: [-1.45, 0, 0.1], armL: [-1.45, 0, -0.1], torso: [0.25, 0, 0] }],
-    [0.7, { armR: [-1.4, 0, 0.1], armL: [-1.4, 0, -0.1], torso: [0.2, 0, 0] }],
-    [1, {}],
-  ],
-  point: [
-    [0, {}],
-    [0.36, { armL: [-0.4, 0, 0.6], foreL: [-1.6], torso: [0, -0.5, 0] }],
-    [0.53, { armL: [-1.55, 0, 0], torso: [0.12, 0.45, 0] }],
-    [1, {}],
-  ],
-  bow: [
-    [0, { armL: [-1.5, 0.2, 0], torso: [0, 0.9, 0], head: [0, -0.8, 0] }],
-    [0.45, { armL: [-1.55, 0.1, 0], armR: [-1.5, -0.4, 0], foreR: [-2.1], torso: [0, 1, 0], head: [0, -0.9, 0] }],
-    [0.55, { armL: [-1.55, 0.1, 0], armR: [-1.1, -0.9, 0], foreR: [-1.3], torso: [0, 1.05, 0], head: [0, -0.95, 0] }],
-    [1, {}],
-  ],
-  // Standing for a portrait, with the weapon held up at the side.
-  show: [
-    [0, { armR: [0.15, 0, -0.32], foreR: [-1.3, -0.62, 0], armL: [0, 0, 0.12] }],
-    [1, { armR: [0.15, 0, -0.32], foreR: [-1.3, -0.62, 0], armL: [0, 0, 0.12] }],
-  ],
-  showL: [
-    [0, { armL: [0.15, 0, 0.34], foreL: [-1.3, 0.62, 0] }],
-    [1, { armL: [0.15, 0, 0.34], foreL: [-1.3, 0.62, 0] }],
-  ],
-  tinker: [
-    [0, { armR: [-1.1, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.7], foreL: [-0.8], torso: [0.3, 0, 0], head: [0.25] }],
-    [0.4, { armR: [-1.45, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-1.1], foreL: [-0.8], torso: [0.25, 0, 0], head: [0.25] }],
-    [0.5, { armR: [-1.0, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.6], foreL: [-0.8], torso: [0.34, 0, 0], head: [0.32] }],
-    [1, { armR: [-1.1, 0, 0.35], armL: [-1, 0, -0.35], foreR: [-0.7], foreL: [-0.8], torso: [0.3, 0, 0], head: [0.25] }],
-  ],
-  roar: [
-    [0, {}],
-    [0.4, { torso: [0.5, 0, 0], armR: [0.3, 0, -0.4], armL: [0.3, 0, 0.4], head: [0.4] }],
-    [0.55, { torso: [-0.45, 0, 0], armR: [-0.7, 0, -1.4], armL: [-0.7, 0, 1.4], head: [-0.6], jaw: [0.6] }],
-    [0.85, { torso: [-0.4, 0, 0], armR: [-0.6, 0, -1.3], armL: [-0.6, 0, 1.3], head: [-0.55], jaw: [0.6] }],
-    [1, {}],
-  ],
-  leap: [
-    [0, { torso: [0.6, 0, 0], legL: [-0.9], shinL: [1.3], legR: [-0.9], shinR: [1.3], armR: [-2.7, 0, 0], armL: [-2.7, 0, 0] }],
-    [1, { torso: [0.6, 0, 0], legL: [0.3], legR: [0.3], shinL: [0.6], shinR: [0.6], armR: [-2.9, 0, 0], armL: [-2.9, 0, 0] }],
-  ],
-  stun: [
-    [0, {}],
-    [
-      0.15,
-      {
-        torso: [0.45, 0, 0.15],
-        head: [0.6, 0, 0.3],
-        armR: [0.2, 0, -0.1],
-        armL: [0.2, 0, 0.1],
-        hips_: [0, -0.15, 0],
-        legL: [-0.4],
-        shinL: [0.7],
-        legR: [-0.3],
-        shinR: [0.6],
-      },
-    ],
-    [
-      0.85,
-      {
-        torso: [0.45, 0, -0.15],
-        head: [0.6, 0, -0.3],
-        armR: [0.2, 0, -0.1],
-        armL: [0.2, 0, 0.1],
-        hips_: [0, -0.15, 0],
-        legL: [-0.4],
-        shinL: [0.7],
-        legR: [-0.3],
-        shinR: [0.6],
-      },
-    ],
-    [1, {}],
-  ],
-  // Four-legged and odd shapes use the same joint names where they can.
-  bite: [
-    [0, {}],
-    [0.38, { hips: [-0.25, 0, 0], hips_: [0, 0, -0.35], head: [-0.4], jaw: [0.7] }],
-    [0.53, { hips: [0.15, 0, 0], hips_: [0, 0.1, 0.7], head: [0.35], jaw: [0] }],
-    [1, {}],
-  ],
-  gore: [
-    [0, {}],
-    [0.4, { head: [0.8, 0, 0], hips: [0.12, 0, 0], hips_: [0, -0.1, -0.4] }],
-    [0.55, { head: [-0.8, 0, 0], hips: [-0.2, 0, 0], hips_: [0, 0.1, 0.5] }],
-    [1, {}],
-  ],
-  rear: [
-    [0, {}],
-    [0.4, { hips: [-0.75, 0, 0], hips_: [0, 0.6, -0.2], legFL: [-1], legFR: [-0.8], head: [0.3] }],
-    [0.53, { hips: [0.12, 0, 0], hips_: [0, -0.1, 0.2], head: [0.4] }],
-    [1, {}],
-  ],
-  spit: [
-    [0, {}],
-    [0.4, { hips_: [0, 0.15, -0.1], torso: [-0.4, 0, 0], head: [-0.5], jaw: [0.8] }],
-    [0.53, { torso: [0.4, 0, 0], head: [0.3], jaw: [0.4] }],
-    [1, {}],
-  ],
-};
-
-function act(j, name, t, w = 1) {
-  const k = ACT[name];
-  if (!k) return;
-  let i = 1;
-  while (i < k.length - 1 && t > k[i][0]) i++;
-  const [t0, a] = k[i - 1],
-    [t1, b] = k[i],
-    u = smooth((t - t0) / (t1 - t0));
-  for (const src of [a, b])
-    for (const n in src)
-      if (src === a || !(n in a)) {
-        const A = a[n],
-          B = b[n],
-          o = (j[n] ||= [0, 0, 0]);
-        for (let q = 0; q < 3; q++) o[q] += ((A?.[q] || 0) * (1 - u) + (B?.[q] || 0) * u) * w;
-      }
-}
-const add = (j, n, x = 0, y = 0, z = 0) => {
-  const o = (j[n] ||= [0, 0, 0]);
-  o[0] += x;
-  o[1] += y;
-  o[2] += z;
-};
-
-/** e.walk: step phase, e.run: 0..1, e.act {n, t}, e.dead 0..1 */
-function biped(e, j, o = {}) {
-  const w = e.walk,
-    r = e.run,
-    s = Math.sin(w),
-    c = Math.cos(w),
-    k = o.stride ?? 0.75,
-    br = Math.sin(e.clock * 2.1 + e.seed) * 0.03;
-  add(j, 'legL', -s * k * r);
-  add(j, 'legR', s * k * r);
-  add(j, 'shinL', Math.max(0, c) * 1.0 * r + 0.06);
-  add(j, 'shinR', Math.max(0, -c) * 1.0 * r + 0.06);
-  add(j, 'armL', s * 0.55 * r + (o.arms ?? 0), 0, 0.12 + br);
-  add(j, 'armR', -s * 0.55 * r + (o.arms ?? 0), 0, -0.12 - br);
-  add(j, 'foreL', -0.3 - 0.4 * r);
-  add(j, 'foreR', -0.35 - 0.3 * r);
-  add(j, 'torso', (o.lean ?? 0.05) + 0.16 * r + br, s * 0.12 * r, 0);
-  add(j, 'head', -0.08 * r - (o.lean ?? 0) * 0.6, Math.sin(e.clock * 0.7 + e.seed) * 0.12 * (1 - r), 0);
-  add(j, 'hips_', 0, Math.abs(c) * 0.07 * r - 0.03, 0);
-  add(j, 'cape', 0.12 + 0.75 * r + Math.sin(e.clock * 3 + e.seed) * 0.06 + br, 0, s * 0.08 * r);
-}
-function quad(e, j, o = {}) {
-  const w = e.walk,
-    r = e.run,
-    k = o.stride ?? 0.7,
-    s = Math.sin(w),
-    c = Math.cos(w);
-  add(j, 'legFL', s * k * r);
-  add(j, 'legFR', Math.sin(w + 0.7) * k * r);
-  add(j, 'legBL', -Math.sin(w + 0.4) * k * r);
-  add(j, 'legBR', -Math.sin(w + 1.1) * k * r);
-  add(j, 'hips_', 0, Math.abs(c) * 0.12 * r + Math.sin(e.clock * 2 + e.seed) * 0.02, 0);
-  add(j, 'hips', s * 0.1 * r);
-  add(j, 'head', -s * 0.12 * r + Math.sin(e.clock * 1.3 + e.seed) * 0.06, Math.sin(e.clock * 0.6 + e.seed) * 0.2 * (1 - r));
-  add(j, 'tail', 0.1, Math.sin(e.clock * 4 + e.seed) * 0.35, 0);
-  add(j, 'jaw', 0.12);
-}
-function floaty(e, j) {
-  const t = e.clock,
-    s = e.seed;
-  add(j, 'hips_', 0, 0.25 + Math.sin(t * 1.8 + s) * 0.12, 0);
-  add(j, 'hips', 0.12 + 0.35 * e.run);
-  add(j, 'armL', -0.5 + Math.sin(t * 1.6 + s) * 0.15, 0, 0.35);
-  add(j, 'armR', -0.5 + Math.cos(t * 1.5 + s) * 0.15, 0, -0.35);
-  add(j, 'foreL', -0.6);
-  add(j, 'foreR', -0.6);
-  add(j, 'cape', 0.1 + 0.5 * e.run + Math.sin(t * 2.6 + s) * 0.1, 0, Math.sin(t * 1.9 + s) * 0.08);
-  add(j, 'cape2', 0.05 + 0.6 * e.run + Math.sin(t * 2.6 + s + 0.8) * 0.12, 0, 0);
-  add(j, 'halo', 0, 0, t * 0.6);
-  for (let i = 0; i < 6; i++) add(j, 'orb' + i, 0, t * 1.1 + (i * PI) / 3, 0);
-}
-
 // Humanoid skeleton, in metres. Every part hangs from its joint.
 const BONES = (k = 1, w = 1) => ({
   hips: [null, 0, 0.95 * k, 0],
@@ -244,24 +14,35 @@ const BONES = (k = 1, w = 1) => ({
   head: ['torso', 0, 0.62 * k, 0.02],
   armL: ['torso', 0.33 * w, 0.5 * k, 0],
   foreL: ['armL', 0, -0.34 * k, 0],
+  handL: ['foreL', 0, -0.38 * k, 0.03],
   armR: ['torso', -0.33 * w, 0.5 * k, 0],
   foreR: ['armR', 0, -0.34 * k, 0],
+  handR: ['foreR', 0, -0.38 * k, 0.03],
   legL: ['hips', 0.15 * w, 0, 0],
   shinL: ['legL', 0, -0.45 * k, 0],
   legR: ['hips', -0.15 * w, 0, 0],
   shinR: ['legR', 0, -0.45 * k, 0],
   cape: ['torso', 0, 0.55 * k, -0.17],
 });
-const QBONES = (h = 0.7, l = 0.5, w = 0.22) => ({
-  hips: [null, 0, h, 0],
-  head: ['hips', 0, 0.12, l],
-  jaw: ['head', 0, -0.05, 0.08],
-  tail: ['hips', 0, 0.06, -l],
-  legFL: ['hips', w, 0, l * 0.7],
-  legFR: ['hips', -w, 0, l * 0.7],
-  legBL: ['hips', w, 0, -l * 0.7],
-  legBR: ['hips', -w, 0, -l * 0.7],
-});
+/** Four legs. With a rump of its own the back can bend. */
+const QBONES = (h = 0.7, l = 0.5, w = 0.22, bends) => {
+  const b = bends ? 'rump' : 'hips';
+  return {
+    hips: [null, 0, h, 0],
+    ...(bends && { rump: ['hips', 0, 0.05, -0.05] }),
+    head: ['hips', 0, 0.12, l],
+    jaw: ['head', 0, -0.05, 0.08],
+    tail: [b, 0, 0.06, -l + (bends ? 0.05 : 0)],
+    legFL: ['hips', w, 0, l * 0.7],
+    legFR: ['hips', -w, 0, l * 0.7],
+    legBL: [b, w, bends ? -0.05 : 0, -l * 0.7 + (bends ? 0.05 : 0)],
+    legBR: [b, -w, bends ? -0.05 : 0, -l * 0.7 + (bends ? 0.05 : 0)],
+    footFL: ['legFL', 0, -h * 0.46, -0.1 * h],
+    footFR: ['legFR', 0, -h * 0.46, -0.1 * h],
+    footBL: ['legBL', 0, -h * 0.46, 0.14 * h],
+    footBR: ['legBR', 0, -h * 0.46, 0.14 * h],
+  };
+};
 
 function limbs(d, o) {
   // plain arms and legs in two colours
@@ -536,30 +317,41 @@ const HEROES = {
     ),
 };
 
-/** Eyes that read from far away. */
-const eyes = (g, x, y, z, c, s = 0.035, k = 4) => g.mirror((m) => g.sph(s, { p: [m * x, y, z], c, glow: k, d: 0 }));
 const claws = (g, y, c, n = 3, l = 0.16) => {
   for (let i = 0; i < n; i++) g.cone(0.022, l, { p: [(i - (n - 1) / 2) * 0.045, y, 0.05], r: [PI - 0.5, 0, 0], c, seg: 4 });
 };
 
 /** Things on four legs with teeth, in the given colours. */
 const hound = (h) => ({
-  bones: QBONES(0.42, 0.34, 0.16),
-  pose: (e, j) => quad(e, j, { stride: 0.95 }),
+  four: true,
+  bones: QBONES(0.42, 0.34, 0.16, true),
+  pose: (e, j) => quad(e, j, { crouch: 0.8 }),
   parts: () => {
+    const spine = (g, i, y, z) =>
+      g.cone(0.045, 0.24, { p: [0, 0.28 - y - Math.abs(i - 2.5) * 0.02, z - 0.28 + i * 0.13], r: [-0.5, 0, 0], c: h.e, c2: h.g, seg: 4 });
     const d = {
       hips: geo((g) => {
         g.loft(
           [
-            [0, 0, -0.42, 0.1],
-            [0, 0.06, -0.1, 0.2],
+            [0, 0.04, -0.2, 0.17],
+            [0, 0.07, 0.05, 0.21],
             [0, 0.08, 0.2, 0.22],
             [0, 0.08, 0.4, 0.13],
           ],
           { c: h.a, c2: h.b, seg: 7, j: 0.03 },
         );
-        for (let i = 0; i < 5; i++)
-          g.cone(0.045, 0.24, { p: [0, 0.28 - Math.abs(i - 2.5) * 0.02, -0.28 + i * 0.13], r: [-0.5, 0, 0], c: h.e, c2: h.g, seg: 4 });
+        for (let i = 2; i < 5; i++) spine(g, i, 0, 0);
+      }),
+      rump: geo((g) => {
+        g.loft(
+          [
+            [0, -0.05, -0.37, 0.1],
+            [0, 0, -0.2, 0.17],
+            [0, 0.01, 0.02, 0.18],
+          ],
+          { c: h.a, c2: h.b, seg: 7, j: 0.03 },
+        );
+        for (let i = 0; i < 2; i++) spine(g, i, 0.05, 0.05);
       }),
       head: geo((g) => {
         g.loft(
@@ -586,24 +378,37 @@ const hound = (h) => ({
         ),
       ),
     };
-    for (const l of ['FL', 'FR', 'BL', 'BR'])
-      d['leg' + l] = geo((g) => {
+    for (const l of ['FL', 'FR', 'BL', 'BR']) {
+      const b = l[0] === 'B' ? 0.06 : -0.042;
+      d['leg' + l] = geo((g) =>
         g.loft(
           [
-            [0, 0.02, 0, 0.075],
-            [0, -0.18, l[0] === 'B' ? 0.06 : -0.05, 0.045],
-            [0, -0.38, 0, 0.035],
+            [0, 0.02, 0, 0.085],
+            [0, -0.1, b * 0.5, 0.065],
+            [0, -0.2, b, 0.045],
           ],
           { c: h.a, seg: 5 },
-        ).box(0.08, 0.05, 0.14, { p: [0, -0.4, 0.04], c: h.e });
-      });
+        ),
+      );
+      d['foot' + l] = geo((g) =>
+        g
+          .loft(
+            [
+              [0, 0.01, 0, 0.045],
+              [0, -0.18, -b, 0.033],
+            ],
+            { c: h.a, seg: 5 },
+          )
+          .box(0.08, 0.05, 0.14, { p: [0, -0.2, 0.04 - b], c: h.e }),
+      );
+    }
     return d;
   },
 });
 const FOES = {
   husk: {
     bones: BONES(1),
-    pose: (e, j) => biped(e, j, { lean: 0.35, arms: -0.35, stride: 0.6 }),
+    pose: (e, j) => biped(e, j, { lean: 0.22, crouch: 0.42, hold: 'claws', sway: 1.5 }),
     parts: () =>
       limbs(
         {
@@ -644,8 +449,9 @@ const FOES = {
   gnawer: hound({ a: '#4c3428', b: '#33241c', d: '#60443a', e: '#17100c', g: '#80604c', i: '#ff4020' }),
   wolf: hound({ a: '#8c9099', b: '#5c606c', d: '#a4a8b0', e: '#34363e', g: '#dce0e8', i: '#ffd040' }),
   archer: {
-    bones: BONES(1.05, 0.9),
-    pose: (e, j) => biped(e, j, { lean: 0.02 }),
+    bones: { ...BONES(1.05, 0.9), strA: ['handL', 0, 0.12, 0.69], strB: ['handL', 0, 0.12, -0.66], arrow: ['handL', 0, 0, 0.02] },
+    bow: true,
+    pose: (e, j) => biped(e, j, { lean: 0.02, k: 1.05, crouch: 0.16, hold: 'bow' }),
     parts: () => {
       const B = '#d8d0b4',
         D = '#8d8468';
@@ -656,7 +462,7 @@ const FOES = {
             g.cyl(0.035, 0.035, 0.6, { p: [0, 0.28, -0.04], c: D });
             for (let i = 0; i < 4; i++)
               g.tor(0.14 - Math.abs(i - 1.5) * 0.014, 0.018, { p: [0, 0.22 + i * 0.1, 0], r: [PI / 2 + 0.15, 0, 0], c: B, ts: 4, seg: 8 });
-            g.box(0.44, 0.05, 0.08, { p: [0, 0.56, 0], c: B }).cyl(0.07, 0.055, 0.5, { p: [0.05, 0.35, -0.17], r: [0, 0, 0.4], c: '#3b2c20' });
+            g.box(0.44, 0.05, 0.08, { p: [0, 0.56, 0], c: B });
           }),
           head: geo((g) => {
             g.sph(0.13, { p: [0, 0.13, 0.01], c: B, s: [0.92, 1.05, 1.05] })
@@ -665,21 +471,6 @@ const FOES = {
               .cyl(0.135, 0.15, 0.09, { p: [0, 0.23, 0], c: '#3b4650' });
             eyes(g, 0.05, 0.14, 0.13, '#60e8ff', 0.028);
           }),
-          foreL: geo((g) =>
-            g
-              .cyl(0.025, 0.03, 0.36, { p: [0, -0.18, 0], c: B })
-              .loft(
-                [
-                  [0, -0.26, 0.72, 0.01],
-                  [0, -0.5, 0.4, 0.03],
-                  [0, -0.42, 0.03, 0.03],
-                  [0, -0.5, -0.34, 0.03],
-                  [0, -0.26, -0.66, 0.01],
-                ],
-                { c: '#5c5240', c2: '#c8c0a0', seg: 5 },
-              )
-              .box(0.006, 0.006, 1.36, { p: [0, -0.26, 0.03], c: '#60e8ff', glow: 1 }),
-          ),
         },
         { skin: B, cloth: B, k: 1.05, t: 0.42 },
       );
@@ -688,13 +479,7 @@ const FOES = {
 
   shield: {
     bones: BONES(1.12, 1.2),
-    pose: (e, j) => {
-      biped(e, j, { lean: 0.12, stride: 0.5 });
-      if (!e.act) {
-        add(j, 'armL', -1.1, -0.3, 0);
-        add(j, 'foreL', -0.4);
-      }
-    },
+    pose: (e, j) => biped(e, j, { lean: 0.06, k: 1.12, crouch: 0.4, hold: 'shield' }),
     parts: () =>
       limbs(
         {
@@ -708,20 +493,8 @@ const FOES = {
               .box(0.2, 0.035, 0.05, { p: [0, 0.17, 0.14], c: '#60ff90', glow: 2.5 })
               .cone(0.05, 0.25, { p: [0, 0.42, -0.02], c: '#701c20', seg: 5 });
           }),
-          foreL: geo((g) => {
-            g.cyl(0.08, 0.07, 0.36, { p: [0, -0.18, 0], c: '#444a54' });
-            g.box(0.95, 0.1, 1.35, { p: [0.05, -0.42, 0], c: '#30343c', c2: '#5c6470' })
-              .box(1.02, 0.07, 0.12, { p: [0.05, -0.42, 0.6], c: '#8a7444' })
-              .box(1.02, 0.07, 0.12, { p: [0.05, -0.42, -0.6], c: '#8a7444' })
-              .sph(0.16, { p: [0.05, -0.48, 0], c: '#8a7444', s: [1, 0.7, 1] })
-              .sph(0.07, { p: [0.05, -0.58, 0], c: '#60ff90', glow: 2 });
-          }),
-          foreR: geo((g) =>
-            g
-              .cyl(0.08, 0.07, 0.36, { p: [0, -0.18, 0], c: '#444a54' })
-              .box(0.07, 0.03, 0.95, { p: [0, -0.42, 0.55], c: '#707884', c2: '#b0b8c0', taper: 0.7 })
-              .box(0.24, 0.05, 0.05, { p: [0, -0.42, 0.1], c: '#8a7444' }),
-          ),
+          foreL: geo((g) => g.cyl(0.08, 0.07, 0.36, { p: [0, -0.18, 0], c: '#444a54' }).box(0.12, 0.12, 0.12, { p: [0, -0.42, 0.02], c: '#33261c' })),
+          foreR: geo((g) => g.cyl(0.08, 0.07, 0.36, { p: [0, -0.18, 0], c: '#444a54' }).box(0.12, 0.12, 0.12, { p: [0, -0.42, 0.02], c: '#33261c' })),
         },
         { skin: '#3a3f48', cloth: '#2c2f36', k: 1.12, t: 1.3 },
       ),
@@ -730,9 +503,11 @@ const FOES = {
   bloater: {
     bones: BONES(0.8, 1.5),
     pose: (e, j) => {
-      biped(e, j, { lean: 0.05, stride: 0.45 });
-      const p = 1 + Math.sin(e.clock * 5 + e.seed) * 0.03 + (e.swell || 0) * 0.5;
-      j.torsoS = [p, p, p];
+      biped(e, j, { lean: 0.05, k: 0.8, crouch: 0.2, sway: 2.6 });
+      // The belly keeps going when the rest has stopped.
+      const p = 1 + Math.sin(e.clock * 5 + e.seed) * 0.03 + (e.swell || 0) * 0.5,
+        b = Math.sin(e.walk * 2 - 0.9) * 0.07 * e.run;
+      j.torsoS = [p + b, p - b, p + b * 0.5];
     },
     parts: () =>
       limbs(
@@ -762,7 +537,7 @@ const FOES = {
   acolyte: {
     bones: { ...BONES(1.1), orb0: ['torso', 0, 0.9, 0] },
     pose: (e, j) => {
-      floaty(e, j);
+      floaty(e, j, { hold: 'staff' });
       add(j, 'orb0', 0, e.clock * 2, 0);
     },
     parts: () => ({
@@ -781,13 +556,7 @@ const FOES = {
       armL: geo((g) => g.cyl(0.07, 0.09, 0.36, { p: [0, -0.17, 0], c: '#28443c' })),
       armR: geo((g) => g.cyl(0.07, 0.09, 0.36, { p: [0, -0.17, 0], c: '#28443c' })),
       foreL: geo((g) => g.cyl(0.07, 0.13, 0.3, { p: [0, -0.15, 0], c: '#3c6456' }).box(0.07, 0.1, 0.07, { p: [0, -0.34, 0], c: '#a8b8a0' })),
-      foreR: geo((g) =>
-        g
-          .cyl(0.07, 0.13, 0.3, { p: [0, -0.15, 0], c: '#3c6456' })
-          .cyl(0.02, 0.02, 1.7, { p: [0, -0.38, 0.1], r: [PI / 2 - 0.9, 0, 0], c: '#c8b070', seg: 5 })
-          .tor(0.16, 0.025, { p: [0, 0.22, 0.6], r: [0, PI / 2, 0], c: '#c8b070' })
-          .sph(0.08, { p: [0, 0.22, 0.6], c: '#40ffa0', glow: 3 }),
-      ),
+      foreR: geo((g) => g.cyl(0.07, 0.13, 0.3, { p: [0, -0.15, 0], c: '#3c6456' }).box(0.07, 0.1, 0.07, { p: [0, -0.34, 0], c: '#a8b8a0' })),
       orb0: geo((g) => {
         for (let i = 0; i < 3; i++) g.sph(0.05, { p: [Math.cos(i * 2.09) * 0.45, 0, Math.sin(i * 2.09) * 0.45], c: '#40ffa0', glow: 2.5, d: 0 });
       }),
@@ -796,7 +565,7 @@ const FOES = {
 
   brute: {
     bones: { ...BONES(1.15, 1.7), head: ['torso', 0, 0.6, 0.22], jaw: ['head', 0, 0, 0.1] },
-    pose: (e, j) => biped(e, j, { lean: 0.35, stride: 0.6 }),
+    pose: (e, j) => biped(e, j, { lean: 0.26, k: 1.15, crouch: 0.35, hold: 'fists', sway: 1.7 }),
     parts: () =>
       limbs(
         {
@@ -841,7 +610,7 @@ const FOES = {
   wraith: {
     bones: BONES(1.1),
     ghost: true,
-    pose: floaty,
+    pose: (e, j) => floaty(e, j),
     parts: () => ({
       hips: geo((g) => g.cone(0.36, 1.3, { p: [0, -0.32, -0.05], r: [PI, 0, 0], c: '#3c3c70', c2: '#10101c', seg: 7, j: 0.12, glow: 0.25 })),
       torso: geo((g) => {
@@ -875,8 +644,8 @@ const FOES = {
   imp: {
     bones: { ...BONES(0.62, 0.8), tail: ['hips', 0, 0, -0.08], jaw: ['head', 0, 0.02, 0.06] },
     pose: (e, j) => {
-      biped(e, j, { lean: 0.3 });
-      add(j, 'tail', 0.3, Math.sin(e.clock * 5 + e.seed) * 0.5, 0);
+      biped(e, j, { lean: 0.2, k: 0.62, crouch: 0.5, hold: 'claws', sway: 1.6 });
+      add(j, 'tail', 0.3 + 0.4 * e.run, Math.sin(e.clock * 5 + e.seed) * 0.4 + (e.tv || 0) * 0.12, 0);
     },
     parts: () =>
       limbs(
@@ -921,7 +690,7 @@ const FOES = {
 
   sentinel: {
     bones: BONES(1.3, 1.5),
-    pose: (e, j) => biped(e, j, { lean: 0.1, stride: 0.45 }),
+    pose: (e, j) => biped(e, j, { lean: 0.06, k: 1.3, crouch: 0.22, hold: 'fists', sway: 1.6 }),
     parts: () => {
       const A = '#4c7ca4',
         B = '#c8ecff',
@@ -953,12 +722,11 @@ const FOES = {
         foreL: geo((g) => I(g, 0.27, [0, -0.35, 0], [0.9, 1.3, 0.9])),
         foreR: geo((g) => {
           I(g, 0.3, [0, -0.35, 0], [1, 1.3, 1]);
-          g.cone(0.14, 0.7, { p: [0, -0.75, 0.05], r: [PI, 0, 0], c: A, c2: '#f0fcff', glow: 0.3, seg: 5 });
         }),
-        legL: geo((g) => I(g, 0.2, [0, -0.25, 0], [0.8, 1.3, 0.8])),
-        legR: geo((g) => I(g, 0.2, [0, -0.25, 0], [0.8, 1.3, 0.8])),
-        shinL: geo((g) => I(g, 0.22, [0, -0.36, 0.03], [0.9, 1.2, 1.1])),
-        shinR: geo((g) => I(g, 0.22, [0, -0.36, 0.03], [0.9, 1.2, 1.1])),
+        legL: geo((g) => I(g, 0.24, [0, -0.25, 0], [0.8, 1.5, 0.8])),
+        legR: geo((g) => I(g, 0.24, [0, -0.25, 0], [0.8, 1.5, 0.8])),
+        shinL: geo((g) => I(g, 0.25, [0, -0.3, 0.02], [0.85, 1.55, 1])),
+        shinR: geo((g) => I(g, 0.25, [0, -0.3, 0.02], [0.85, 1.55, 1])),
       };
     },
   },
@@ -1044,8 +812,8 @@ const FOES = {
   },
 
   skeleton: {
-    bones: BONES(0.95, 0.9),
-    pose: (e, j) => biped(e, j, { lean: 0.15 }),
+    bones: { ...BONES(0.95, 0.9), strA: ['handL', 0, 0.12, 0.69], strB: ['handL', 0, 0.12, -0.66], arrow: ['handL', 0, 0, 0.02] },
+    pose: (e, j) => biped(e, j, { lean: 0.1, k: 0.95, crouch: 0.25, hold: 'one' }),
     parts: () => {
       const B = '#c8c0e0',
         D = '#7c70a0';
@@ -1061,9 +829,6 @@ const FOES = {
             g.sph(0.13, { p: [0, 0.13, 0.01], c: B }).box(0.11, 0.06, 0.08, { p: [0, 0.02, 0.06], c: D });
             eyes(g, 0.05, 0.13, 0.12, '#c080ff', 0.032);
           }),
-          foreR: geo((g) =>
-            g.cyl(0.025, 0.03, 0.34, { p: [0, -0.17, 0], c: B }).box(0.05, 0.02, 0.75, { p: [0, -0.4, 0.4], c: '#5c5078', c2: '#c0a0ff', glow: 0.3 }),
-          ),
         },
         { skin: B, cloth: B, k: 0.95, t: 0.42 },
       );
@@ -1073,9 +838,10 @@ const FOES = {
 
 const BOSSES = {
   stag: {
+    four: true,
     bones: { ...QBONES(1.75, 1.05, 0.42), neck: ['hips', 0, 0.35, 0.95], head: ['neck', 0, 0.85, 0.5] },
     pose: (e, j) => {
-      quad(e, j, { stride: 0.55 });
+      quad(e, j, { stride: 0.45 });
       add(j, 'neck', Math.sin(e.clock * 1.2) * 0.04);
     },
     parts: () => {
@@ -1192,19 +958,31 @@ const BOSSES = {
           ),
         ),
       };
-      for (const l of ['FL', 'FR', 'BL', 'BR'])
-        d['leg' + l] = geo((g) => {
-          const b = l[0] === 'B' ? 0.25 : -0.12;
+      for (const l of ['FL', 'FR', 'BL', 'BR']) {
+        const b = l[0] === 'B' ? 0.25 : -0.18;
+        d['leg' + l] = geo((g) =>
           g.loft(
             [
               [0, 0.1, 0, 0.27],
-              [0, -0.65, b, 0.13],
-              [0, -1.15, b * 0.2, 0.09],
-              [0, -1.62, 0.03, 0.09],
+              [0, -0.4, b * 0.6, 0.2],
+              [0, -0.82, b, 0.13],
             ],
             { c: '#17120e', c2: '#40352a', seg: 6 },
-          ).cone(0.17, 0.26, { p: [0, -1.65, 0.05], c: '#0c0a08', seg: 6 });
-        });
+          ),
+        );
+        d['foot' + l] = geo((g) =>
+          g
+            .loft(
+              [
+                [0, 0.04, 0, 0.14],
+                [0, -0.4, -b * 0.7, 0.09],
+                [0, -0.8, 0.03 - b, 0.09],
+              ],
+              { c: '#17120e', c2: '#40352a', seg: 6 },
+            )
+            .cone(0.17, 0.26, { p: [0, -0.84, 0.05 - b], c: '#0c0a08', seg: 6 }),
+        );
+      }
       return d;
     },
   },
@@ -1341,7 +1119,7 @@ const BOSSES = {
   forge: {
     bones: { ...BONES(2.1, 3), head: ['torso', 0, 1.5, 0.45], jaw: ['head', 0, -0.05, 0.2] },
     pose: (e, j) => {
-      biped(e, j, { lean: 0.2, stride: 0.42 });
+      biped(e, j, { lean: 0.14, k: 2, crouch: 0.3, hold: 'fists', sway: 1.5 });
     },
     parts: () => {
       const K = '#241c1a',
@@ -1725,6 +1503,10 @@ class Rig {
     const parts = def.parts();
     this.fx = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(T.DynamicDrawUsage);
     this.tint = new T.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3).setUsage(T.DynamicDrawUsage);
+    this.scene = scene;
+    this.mat = mat;
+    /** Weapons and armour, each made when somebody first wears it. */
+    this.kit = new Map();
     this.b = this.names.map((n) => {
       const [p, x, y, z] = def.bones[n];
       const b = { n, p: p ? this.names.indexOf(p) : -1, at: [x, y, z], w: new T.Matrix4() };
@@ -1756,15 +1538,7 @@ class Rig {
         add(j, 'legR', -1.2 * Math.sin(e.roll * PI)),
         add(j, 'shinL', 1.6 * Math.sin(e.roll * PI)),
         add(j, 'shinR', 1.6 * Math.sin(e.roll * PI)));
-    if (e.dead) {
-      const d = smooth(e.dead * 1.6),
-        s = this.def.fall ?? 1;
-      add(j, 'hips', -1.45 * d * s, 0, (e.seed % 1) * 0.5 * d);
-      add(j, 'hips_', 0, -(this.b[0].at[1] - 0.22) * d * s, 0);
-      add(j, 'armL', -0.4 * d, 0, 0.9 * d);
-      add(j, 'armR', -0.5 * d, 0, -0.8 * d);
-      add(j, 'head', -0.4 * d, 0.5 * d, 0);
-    }
+    if (e.dead) fallen(e, j, this.b[0].at[1], this.def.fall ?? 1, this.def.four);
     const M = Rig.M,
       Q = Rig.Q,
       E = Rig.E,
@@ -1782,11 +1556,99 @@ class Rig {
         s ? S.set(...s) : S.setScalar(1),
       );
       b.w.multiplyMatrices(b.p < 0 ? Rig.root : this.b[b.p].w, M);
-      if (b.m) b.m.setMatrixAt(i, b.w);
     }
+    if (j.ikL) this.reach('L', j.ikL);
+    if (j.ikR) this.reach('R', j.ikR);
+    for (const b of this.b) if (b.m) b.m.setMatrixAt(i, b.w);
     this.fx.setXYZW(i, e.flash || 0, e.ice || 0, e.fade || 0, e.aura || 0);
     const c = e.tint;
     this.tint.setXYZ(i, c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1);
+    if (e.kit)
+      for (const n of e.kit) {
+        if (n === 'arrow' && !(e.act?.n === 'bow' && e.nocked)) continue;
+        if (n === 'ember' && !(e.act?.n === 'throw' && e.act.t < 0.5)) continue;
+        const p = this.part(n);
+        if (!p) continue;
+        let w = p.b.w;
+        if (p.faces) {
+          // A shield hangs on the hand but looks where the chest does.
+          const o = j.handL;
+          M.extractRotation(this.b[this.names.indexOf('torso')].w).multiply(
+            Rig.W.makeRotationFromEuler(E.set(o?.[0] || 0, o?.[1] || 0, o?.[2] || 0)),
+          );
+          w = M.scale(S.setScalar(e.scale || 1)).setPosition(w.elements[12], w.elements[13], w.elements[14]);
+        }
+        p.m.setMatrixAt(p.n, w);
+        p.fx.setXYZW(p.n, e.flash || 0, e.ice || 0, e.fade || 0, e.aura || 0);
+        p.tint.setXYZ(p.n, c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1);
+        p.n++;
+      }
+  }
+  part(n) {
+    let p = this.kit.get(n);
+    if (p !== undefined) return p;
+    const d = this.def.kit?.[n],
+      b = d && this.b.find((x) => x.n === d[0]);
+    if (!b) p = null;
+    else {
+      const cap = this.cap,
+        m = new T.InstancedMesh(geo(d[1]), this.mat, cap),
+        fx = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(T.DynamicDrawUsage),
+        tint = new T.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3).setUsage(T.DynamicDrawUsage);
+      m.geometry.setAttribute('iFx', fx);
+      m.instanceColor = tint;
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      this.scene.add(m);
+      p = { m, b, fx, tint, n: 0, faces: d[2] };
+    }
+    this.kit.set(n, p);
+    return p;
+  }
+  /** Bends an arm so that its hand gets to a point on another joint: [joint, x, y, z, how much]. */
+  reach(side, [to, x, y, z, k]) {
+    const at = (n) => this.b[this.names.indexOf(n)],
+      arm = at('arm' + side),
+      fore = at('fore' + side),
+      hand = at('hand' + side),
+      body = this.b[arm.p].w,
+      goal = at(to);
+    if (!goal || !hand) return;
+    const { A, B, C, X, Y, Z, W } = Rig,
+      l1 = Math.abs(fore.at[1]),
+      l2 = Math.abs(hand.at[1]);
+    W.copy(body).invert();
+    A.set(x, y, z).applyMatrix4(goal.w).applyMatrix4(W);
+    if (k < 1) A.lerp(B.setFromMatrixPosition(hand.w).applyMatrix4(W), 1 - k);
+    A.sub(B.set(...arm.at));
+    const d = Math.min(l1 + l2 - 0.01, Math.max(0.08, A.length()));
+    A.normalize();
+    // The elbow points down and out.
+    C.set(side === 'L' ? 0.6 : -0.6, -1, -0.35);
+    C.addScaledVector(A, -C.dot(A)).normalize();
+    const cos = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1),
+      ex = l1 * cos,
+      ey = l1 * Math.sqrt(1 - cos * cos);
+    // Upper arm, then from the elbow to the hand.
+    Y.copy(A).multiplyScalar(ex).addScaledVector(C, ey);
+    const Ex = B.x + Y.x,
+      Ey = B.y + Y.y,
+      Ez = B.z + Y.z;
+    Z.copy(A).multiplyScalar(d).sub(Y).normalize();
+    Y.normalize();
+    X.crossVectors(Z, Y).normalize();
+    const place = (b, dir, px, py, pz) => {
+      C.copy(dir).negate();
+      W.makeBasis(X, C, B.crossVectors(X, C)).setPosition(px, py, pz);
+      b.w.multiplyMatrices(body, W);
+    };
+    const sx = B.x,
+      sy = B.y,
+      sz = B.z;
+    place(arm, Y, sx, sy, sz);
+    place(fore, Z, Ex, Ey, Ez);
+    hand.w.multiplyMatrices(fore.w, W.makeTranslation(...hand.at));
   }
   done() {
     for (const { m } of this.b)
@@ -1797,9 +1659,18 @@ class Rig {
       }
     this.fx.needsUpdate = this.tint.needsUpdate = true;
     this.n = 0;
+    for (const p of this.kit.values())
+      if (p) {
+        p.m.count = p.n;
+        p.m.visible = p.n > 0;
+        p.m.instanceMatrix.needsUpdate = p.fx.needsUpdate = p.tint.needsUpdate = true;
+        p.n = 0;
+      }
   }
 }
 Object.assign(Rig, { M: new T.Matrix4(), Q: new T.Quaternion(), E: new T.Euler(), P: new T.Vector3(), S: new T.Vector3(), root: new T.Matrix4() });
+for (const k of 'ABCXYZ') Rig[k] = new T.Vector3();
+Rig.W = new T.Matrix4();
 
 export class Rigs {
   constructor(scene) {
@@ -1817,7 +1688,7 @@ export class Rigs {
       ? { bones: BONES(1), pose: (e, j) => biped(e, j), parts: hero }
       : shot
         ? { bones: { hips: [null, 0, 0, 0] }, parts: () => ({ hips: geo(shot) }) }
-        : boss || FOES[n];
+        : boss || (FOES[n] && { ...FOES[n], kit: KIT[n] });
     if (!def) throw new Error('no figure called ' + n);
     r = new Rig(this.scene, def, this.mat, hero ? 6 : boss ? 5 : shot ? 260 : 70);
     this.map.set(n, r);

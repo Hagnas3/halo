@@ -1351,6 +1351,7 @@ export class Boss extends Foe {
       return;
     }
     this.target = G.player;
+    this.eye = angTo(this, G.player);
     this.playOn(dt);
     if (this.wake > 0) {
       this.wake -= dt;
@@ -1389,9 +1390,9 @@ export class Boss extends Foe {
     const d = dist(this, G.player),
       dir = angTo(this, G.player);
     if (this.mode === 'chase' && !this.play) {
-      this.rot = turnTo(this.rot, dir, 3 * dt);
+      this.steer(dir, 3, dt);
       if (d > this.r + 2.2) this.drive(this.rot, 1, dt);
-    } else if (this.mode === 'face' && !this.play) this.rot = turnTo(this.rot, dir, 3 * dt);
+    } else if (this.mode === 'face' && !this.play) this.steer(dir, 3, dt);
   }
   draw() {
     if (this.away) return;

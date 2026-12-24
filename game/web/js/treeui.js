@@ -1,10 +1,13 @@
 import { G, clamp, damp, el, esc } from './util.js';
-import { CLASSES, PATHS, SECRETS, TREE, canTake, connected, pointsFor, shown, statLine } from './data.js';
+import { CLASSES, PATHS, SECRETS, TREE, canTake, connected, pointsFor, shown } from './data.js';
+import { statRow } from './staticons.js';
 import { SKILLS } from './skills.js';
 import { RUNES, bindCanvas, mix, runeAt, runeCanvas, stone } from './sprites.js';
 
 const SIZE = { small: 15, big: 24, key: 28, skill: 33, mut: 18, start: 39 },
-  STEPS = [0.3, 0.5, 0.75, 1, 1.5, 2],
+  STEPS = [0.2, 0.3, 0.5, 0.75, 1, 1.5, 2],
+  /** The stones stand this much further apart than they are planted. */
+  SPREAD = 1.4,
   /** One drawn pixel covers this many of the page's. */
   PX = 2;
 const RINGS = [
@@ -21,8 +24,8 @@ export class TreeUI {
     this.ui = ui;
     this.ch = G.player.ch;
     const s = TREE[this.ch.cls + '.S'];
-    this.cx = s.x * 3.6;
-    this.cy = s.y * 3.6;
+    this.cx = s.x * 3.6 * SPREAD;
+    this.cy = s.y * 3.6 * SPREAD;
     this.z = 0.4;
     this.zt = 1;
     this.t = 0;
@@ -97,10 +100,10 @@ export class TreeUI {
     this.seal = null;
     for (const n of Object.values(TREE)) {
       if (!shown(this.ch, n.id)) {
-        if (n.kind === 'key' && Math.hypot(n.x - x, n.y - y) < 62) this.seal = n.secret;
+        if (n.kind === 'key' && Math.hypot(n.x * SPREAD - x, n.y * SPREAD - y) < 62) this.seal = n.secret;
         continue;
       }
-      const d = Math.hypot(n.x - x, n.y - y) - SIZE[n.kind];
+      const d = Math.hypot(n.x * SPREAD - x, n.y * SPREAD - y) - SIZE[n.kind];
       if (d < bd) {
         bd = d;
         b = n;
@@ -175,7 +178,7 @@ export class TreeUI {
       h = `<h4>${esc(one ? title(n.rune) : n.name)}</h4><p class="kind">${one ? `Rune of ${one}` : label}</p>${
         n.mods
           ? Object.entries(n.mods || {})
-              .map(([k, v]) => `<p class="mod">${statLine(k, v)}</p>`)
+              .map(([k, v]) => statRow(k, v))
               .join('')
           : ''
       }${n.rule ? `<p class="rule">${esc(n.rule)}</p>` : ''}${n.text ? `<p class="lore">${esc(n.text)}</p>` : ''}`;
@@ -255,8 +258,8 @@ export class TreeUI {
       // Whole pixels, so that nothing trembles while you drag.
       ox = Math.round(W / 2 - this.cx * k),
       oy = Math.round(H / 2 - this.cy * k),
-      X = (x) => ox + x * k,
-      Y = (y) => oy + y * k,
+      X = (x) => ox + x * SPREAD * k,
+      Y = (y) => oy + y * SPREAD * k,
       put = (c, x, y, s = 1) => {
         const a = c.width * z * s,
           b = c.height * z * s;
@@ -275,9 +278,9 @@ export class TreeUI {
     };
     for (const c in CLASSES) {
       const s = TREE[c + '.S'];
-      glow(X(s.x * 8.5), Y(s.y * 8.5), 640 * k, CLASSES[c].hue, c === this.ch.cls ? '26' : '14');
+      glow(X(s.x * 8.5), Y(s.y * 8.5), 640 * SPREAD * k, CLASSES[c].hue, c === this.ch.cls ? '26' : '14');
     }
-    for (const c in PATHS) glow(X(Math.cos(PATHS[c].angle) * 480), Y(-Math.sin(PATHS[c].angle) * 480), 300 * k, PATHS[c].hue, '1c');
+    for (const c in PATHS) glow(X(Math.cos(PATHS[c].angle) * 480), Y(-Math.sin(PATHS[c].angle) * 480), 300 * SPREAD * k, PATHS[c].hue, '1c');
     // Three rings of runes, cut into the dark behind the stones. For each rune you
     // have learned one of its kind lights up, from the inside out.
     const lit = {};
@@ -368,7 +371,7 @@ export class TreeUI {
           near = (way.has(n.id) && (way.has(l) || has.has(l))) || (way.has(l) && has.has(n.id));
         links[has.has(n.id) && has.has(l) ? 2 : near ? 1 : 0].push([n, m]);
       }
-    // Roots of the tree. Dim in their own colour, and thick and bright once you own both ends.
+    // Roots of the tree. Gray, and thick and in the colour of the path once you own both ends.
     links.forEach((list, look) => {
       for (const [n, m] of list) {
         const far = Math.hypot(m.x - n.x, m.y - n.y),
@@ -382,11 +385,11 @@ export class TreeUI {
         for (const [c, t, dash] of [
           [
             ['#050404', 7],
-            [mix('#1c1816', hue, 0.38), 3],
+            ['#5a5751', 3],
           ],
           [
             ['#050404', 8],
-            ['#e8dcc0', 4],
+            ['#b9b5ad', 4],
           ],
           [
             ['#050404', 14],

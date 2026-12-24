@@ -2,6 +2,7 @@ import { G, R, TAU, angDiff, angTo, clamp, col, damp, dampAng, dist } from './ut
 import { after, blast, foesIn, hurt, inCone, roll } from './combat.js';
 import { CLASSES, foeDmg, pointsFor, sheet, xpFor, MAX_LEVEL } from './data.js';
 import { SKILLS } from './skills.js';
+import { motion } from './moves.js';
 import { GLOW } from './particles.js';
 
 export class Player {
@@ -300,6 +301,13 @@ export class Player {
   }
 
   update(dt) {
+    const w0 = Math.sin(this.walk);
+    this.live(dt);
+    if (this.dead) return;
+    motion(this, dt, 'hero');
+    if (this.run > 0.2 && !(this.rollT > 0) && w0 * Math.sin(this.walk) < 0) G.audio.step_(R.range(0.8, 1.2));
+  }
+  live(dt) {
     const i = G.input,
       s = this.sheet;
     this.clock += dt;
@@ -344,8 +352,6 @@ export class Player {
       this.x += Math.sin(d.rot) * d.v * dt;
       this.z += Math.cos(d.rot) * d.v * dt;
       this.rot = d.rot;
-      this.run = 1;
-      this.walk += dt * 20;
       d.step?.();
       if ((d.t -= dt) <= 0) {
         this.dash = null;
@@ -376,11 +382,6 @@ export class Player {
       this.z += this.vz * dt;
       const sp = Math.hypot(this.vx, this.vz),
         go = Math.atan2(this.vx, this.vz);
-      this.run = damp(this.run, clamp(sp / 5), 12, dt);
-      const back = this.now && Math.abs(angDiff(this.rot, go)) > 1.9 ? -1 : 1,
-        w0 = Math.sin(this.walk);
-      this.walk += sp * dt * 1.95 * back;
-      if (sp > 1 && w0 * Math.sin(this.walk) < 0) G.audio.step_(R.range(0.8, 1.2));
       if (this.now) this.rot = dampAng(this.rot, Math.atan2(i.aim.x - this.x, i.aim.z - this.z), 14, dt);
       else if (sp > 0.4) this.rot = dampAng(this.rot, go, 13, dt);
       else this.rot = dampAng(this.rot, Math.atan2(i.aim.x - this.x, i.aim.z - this.z), 5, dt);
