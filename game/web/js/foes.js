@@ -4,9 +4,11 @@ import { after, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, rol
 import { GLOW } from './particles.js';
 import { foeDmg, foeLife } from './data.js';
 import { motion } from './moves.js';
+import { horde } from './horde.js';
 
 /** Takes turns: only a few enemies press the attack, and never all at the same
- * moment. The others circle, feint, and wait for an opening. */
+ * moment. The others hold the ground they have taken and wait for an opening. Who
+ * is walked up to does not wait: 'close' turns are extra. */
 export const Turns = {
   list: new Set(),
   next: 0,
@@ -21,7 +23,7 @@ export const Turns = {
     if (this.list.has(f)) return true;
     if (G.time < this.next && f.elite !== 2) return false;
     const l = f.lvl,
-      max = kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
+      max = kind === 'close' ? (l < 9 ? 1 : 2) : kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
     let n = 0;
     for (const o of this.list) if (o.turnKind === kind) n++;
     if (n >= max && f.elite !== 2) return false;
@@ -57,7 +59,7 @@ const swipe = (range, half, m, type, o = {}) => ({
       this.wind,
       () => {
         G.fx.arc(f.x, f.z, f.rot, range + 0.6, half, o.c || '#ff9070', { y: f.scale, k: 1, dir: LEFT.has(f.at?.n) ? -1 : 1 });
-        for (const t of allies()) if (inCone(f, t, f.rot, range + 0.6, half)) strike(t, f.dmg * m, type, f);
+        for (const t of allies()) if (inCone(f, t, f.rot, range + 0.6, half)) strike(t, f.dmg * m, type, f, { push: o.push });
         G.audio.whoosh(0.8, f.x, f.z);
       },
       f,
@@ -329,10 +331,10 @@ export const FOES = {
     keep: [6, 11],
     weave: 0.5,
     evade: 0.2,
-    shy: true,
     blood: 'phys',
     gib: '#c8c0a0',
     attacks: [
+      swipe(1.5, 0.6, 0.6, 'phys', { n: 'kick', near: true, wind: 0.5, rec: 0.5, cd: 2.6, push: 7 }),
       {
         n: 'bow',
         range: 14,
@@ -543,10 +545,10 @@ export const FOES = {
     r: 0.5,
     mass: 0.9,
     keep: [7, 11],
-    shy: true,
     float: true,
     gib: '#28443c',
     attacks: [
+      swipe(1.8, 0.9, 0.9, 'shadow', { n: 'slash', near: true, wind: 0.6, cd: 3, c: '#40ffa0', push: 5 }),
       {
         n: 'invoke',
         range: 12,
@@ -708,9 +710,9 @@ export const FOES = {
     weave: 0.9,
     evade: 0.3,
     hops: true,
-    shy: true,
     gib: '#702818',
     attacks: [
+      swipe(1.4, 0.8, 0.8, 'fire', { near: true, wind: 0.4, cd: 1.5, c: '#ff8030' }),
       {
         n: 'throw',
         range: 11,
@@ -936,6 +938,7 @@ export const FOES = {
     },
   },
 };
+Object.assign(FOES, horde({ swipe, charged, burning, spawn, SHIELD }));
 for (const k in FOES) FOES[k].name = k;
 /** A thrown thing that only looks dangerous; the damage comes with the warning. */
 function arcShot(f, x, z, time, rig, scale, land) {
@@ -1068,6 +1071,7 @@ export class Foe {
       traits: [],
       pack: null,
       elite: 0,
+      room: R() ** 2 * 1.1,
     });
     this.scale = (d.scale || 1) * (o.scale || 1) * R.range(0.94, 1.07);
     this.r = d.r * (o.scale || 1);
@@ -1092,7 +1096,7 @@ export class Foe {
   }
   /** Weapons and armour. More of both with rank and level, and armour helps a little. */
   arm() {
-    const a = ARMS[this.def.rig]?.(this);
+    const a = (this.def.arms || ARMS[this.def.rig])?.(this);
     this.attacks = a?.hands.attacks || this.def.attacks;
     if (!a) return;
     this.kit = a.kit;
@@ -1157,7 +1161,7 @@ export class Foe {
   }
   /** Walks. Bodies have weight: they take a moment to get going, and to stop. */
   drive(dir, k, dt) {
-    const v = this.speed * k * (this.chill > 0 ? 0.6 : 1) * (this.hex > 0 ? 0.75 : 1);
+    const v = this.speed * k * (this.chill > 0 ? 0.6 : 1) * (this.hex > 0 ? 0.75 : 1) * (this.fury > 0 ? 1.35 : 1);
     this.glide(Math.sin(dir) * v, Math.cos(dir) * v, 8, dt);
     this.moved = true;
   }
@@ -1238,7 +1242,7 @@ export class Foe {
     }
     const p = G.player,
       d = this;
-    for (const k of ['burn', 'rot_', 'chill', 'shock', 'open', 'guard', 'thaw', 'hex']) if (d[k] > 0) d[k] -= dt;
+    for (const k of ['burn', 'rot_', 'chill', 'shock', 'open', 'guard', 'thaw', 'hex', 'fury']) if (d[k] > 0) d[k] -= dt;
     if (this.stunBar > 0) {
       this.stunBar = Math.max(0, this.stunBar - dt * (this.boss ? 0.6 : 5));
       this.stunK = this.stunBar / (this.boss ? 24 : 30);
@@ -1414,10 +1418,12 @@ export class Foe {
     const faced = Math.abs(angDiff(this.rot, dir)) < 0.75;
     if (me && see) this.brace(dt, d, faced);
     const mine = def.free || !me || def.keep || this.turnT > 0;
-    if (!mine && this.wait <= 0 && see && d < 8.5 && Turns.ask(this)) this.turnT = 4;
+    if (!mine && this.wait <= 0 && see && d < 8.5 && (Turns.ask(this) || (d < 1.8 && Turns.ask(this, 'close')))) this.turnT = 4;
     if ((mine || this.turnT > 0) && (this.wait <= 0 || this.turnT > 0) && d < 14 && see && faced) {
       const l = this.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0));
       if (l.length && (!me || !def.keep || Turns.ask(this, 'far'))) {
+        const near = l.find((a) => a.near);
+        if (near) return this.begin(near);
         const big = l.find((a) => a.big),
           rest = l.filter((a) => a !== big);
         if (big && (R() < 0.45 || !rest.length) && Turns.big()) return this.begin(big);
@@ -1433,48 +1439,38 @@ export class Foe {
     }
     this.side ||= R() < 0.5 ? 1 : -1;
     if (see && (this.backT = (this.backT || 0) - dt) > 0 && d < 9) {
-      // Just struck: out of reach again.
-      go = dir + Math.PI + this.side * 0.7;
-      k = def.runs ? 1.1 : 0.85;
-    } else if (def.keep && see) {
-      const [a, b] = def.keep;
-      if (d < a - 2) this.fleeT = 0.7;
-      if (d < a) {
-        go = dir + Math.PI + this.side * 0.4;
-        k = d < a - 2 || this.fleeT > 0 ? 1 : 0.8;
-      } else if (d < b) {
-        go = dir + this.side * 1.45;
-        k = 0.45;
-        if (R() < dt * 0.3) this.side *= -1;
-      } else go += this.side * (def.weave || 0) * 0.6;
-    } else if (me && see && !def.free && !(this.turnT > 0)) [go, k] = this.stalk(dt, t, d, dir);
+      // Just struck: it stands there and gets its breath back. Runners wheel around.
+      go = dir + this.side * 1.1;
+      k = def.runs && d > 1.2 ? 0.75 : 0;
+    } else if (me && see && !def.free && !(this.turnT > 0)) [go, k] = this.stalk(dt, d, dir);
     else if (d < 0.35) k = 0;
     if (def.veil) this.fade = damp(this.fade || 0, this.turnT > 0 || !me || d > 11 ? 0 : def.veil, 5, dt);
-    let sx = Math.sin(go),
-      sz = Math.cos(go);
+    const still = k < 0.05;
+    let sx = still ? 0 : Math.sin(go),
+      sz = still ? 0 : Math.cos(go);
     for (const o of G.near)
       if (o !== this && !o.gone && !o.away) {
         const dx = this.x - o.x,
           dz = this.z - o.z,
           e = Math.hypot(dx, dz),
-          // Those who wait give each other room, so they end up on all sides.
-          m = this.r + o.r + (this.turnT > 0 || o.turnT > 0 ? 0.25 : 1.1);
+          // Some press together, some want room. Who stands only makes way when pushed.
+          m = (this.r + o.r) * (still ? 0.85 : 1) + (still || this.turnT > 0 ? 0 : this.room);
         if (e < m && e > 0.01) {
           sx += (dx / e) * (1 - e / m) * 1.6;
           sz += (dz / e) * (1 - e / m) * 1.6;
+          if (still) k = 0.4;
         }
       }
     const way = Math.atan2(sx, sz),
       off = Math.abs(angDiff(dir, way));
-    this.fleeT = (this.fleeT || 0) - dt;
     // It looks where it goes when that is far, and keeps its eyes and its guard on you when near.
-    const face = k < 0.05 || (off < 0.5 && see) ? dir : !see || d > 8 || this.fleeT > 0 || (def.runs && this.mood !== 'stare') ? way : dir;
+    const face = still || (off < 0.5 && see) ? dir : !see || d > 8 || (def.runs && this.mood !== 'stare') ? way : dir;
     if (this.parryT > 0) k *= 0.25;
     if (k > 0.02) {
       // Nobody walks backwards or sideways as fast as ahead.
       const a = def.float ? 0 : Math.abs(angDiff(this.rot, way));
       // Four legs go where the head points, so their turns are curves.
-      if (def.runs && face === way) this.drive(this.rot, k * clamp(Math.cos(a) + 0.25, 0.12, 1), dt);
+      if (def.runs && face === way) this.drive(this.rot, k * clamp(Math.cos(a) + 0.1, 0.05, 1), dt);
       else this.drive(way, k * (a > 2 ? 0.55 : a > 1 ? 0.75 : 1), dt);
     }
     this.steer(face, def.slowTurn || (def.runs ? 6.5 : 5.5), dt);
@@ -1501,7 +1497,7 @@ export class Foe {
   }
   /** Shows off: a roar, a weapon in the air. */
   boast() {
-    if (this.def.think || !['claws', 'one', 'great', 'fists', 'shield', 'spear'].includes(this.hold)) return;
+    if (this.def.think || !['claws', 'one', 'dual', 'great', 'fists', 'shield', 'spear'].includes(this.hold)) return;
     this.anim('roar', 0.95);
     G.audio.voice(this.def.name, 'wake', this.x, this.z, this.scale / (this.def.scale || 1));
   }
@@ -1520,39 +1516,56 @@ export class Foe {
   rest(q = 1) {
     Turns.list.delete(this);
     this.turnT = 0;
-    this.backT = R.range(0.4, 1.1);
+    this.backT = R.range(0.3, 1);
     this.wait = (this.def.keep ? R.range(0.5, 1.4) : R.range(0.7, 2.2)) / q;
   }
-  /** Waiting for a turn: hold a distance, move around, feint, stand and stare. */
-  stalk(dt, t, d, dir) {
+  /** How near it wants to be while it waits. Everybody has an idea of their own:
+   * most come close, some hang back, and it changes over time. */
+  spot() {
+    const { keep, ring } = this.def;
+    if (keep) return R.range(Math.max(1.5, keep[0] - 3.5), keep[1]);
+    const far = ring ? ring[1] : 5;
+    return 0.5 + (far - 0.5) * R() ** 1.5;
+  }
+  /** Waiting for a turn: comes up to its own spot and holds it. It never backs away. */
+  stalk(dt, d, dir) {
     const def = this.def,
-      [a, b] = def.ring || [3.2, 5],
       pace = def.pace || 0.45;
-    if (d > b + 0.4) return [dir + this.side * (def.weave || 0.25) * clamp((d - b) / 5), 1];
+    // Nobody stands inside of you.
+    if (d < 0.15) this.glide(-Math.sin(dir) * 1.2, -Math.cos(dir) * 1.2, 6, dt);
+    if (this.gap == null || (this.gapT -= dt) <= 0) {
+      this.gap = this.spot();
+      this.gapT = R.range(3.5, 11);
+    }
     if ((this.moodT = (this.moodT || 0) - dt) <= 0) {
       const r = R();
-      this.mood = r < 0.24 ? 'stare' : r < 0.42 ? 'feint' : 'circle';
-      this.moodT = this.mood === 'feint' ? 0.42 : R.range(0.6, 1.7);
+      this.mood = def.restless ? 'circle' : r < 0.45 ? 'stare' : r < 0.7 ? 'creep' : 'circle';
+      this.moodT = R.range(0.7, 2.6);
       if (R() < 0.35) this.side *= -1;
-      if (this.mood === 'stare' && R() < 0.22) this.boast();
-      if (def.behind && t.rot != null) this.side = angDiff(angTo(t, this), t.rot + Math.PI) > 0 ? -1 : 1;
+      if (this.mood === 'stare' && R() < 0.25) this.boast();
+      if (this.mood === 'creep') this.gap *= 0.6;
     }
+    if (d > this.gap + (this.closing ? 0 : 0.8)) {
+      this.closing = true;
+      // Hurries from afar, and slows to a walk for the last steps.
+      return [dir + this.side * (def.weave || 0.25) * clamp((d - this.gap) / 5), clamp(0.4 + (d - this.gap) * 0.25, 0.4, 1)];
+    }
+    this.closing = false;
     if (def.guards) {
       // Shields stand between the player and whoever shoots from behind them.
-      const w = G.near.find((o) => o.def.keep && !o.gone && dist(o, this) < 9);
+      const t = this.target,
+        w = G.near.find((o) => o.def.keep && !o.gone && dist(o, this) < 9);
       if (w) {
         const h = angTo(t, w),
-          x = t.x + Math.sin(h) * (a + t.r + 0.8),
-          z = t.z + Math.cos(h) * (a + t.r + 0.8);
-        if (Math.hypot(x - this.x, z - this.z) > 0.6) return [angTo(this, { x, z }), 0.9];
+          p = { x: t.x + Math.sin(h) * (d + t.r + this.r), z: t.z + Math.cos(h) * (d + t.r + this.r) },
+          go = angTo(this, p);
+        if (dist(this, p) > 1 && Math.abs(angDiff(go, dir)) < 1.7) return [go, 0.7];
       }
     }
-    if (d < a - 0.3) return [dir + Math.PI + this.side * 0.6, 0.75];
-    if (this.mood === 'stare') return [dir, 0];
-    if (this.mood === 'feint') return [dir, d > a - 0.2 ? 1 : 0];
-    return [dir + this.side * (d > (a + b) / 2 ? 1.3 : 1.75), pace];
+    if (this.mood === 'circle' && (d > 0.8 || def.restless)) return [dir + this.side * (def.runs ? 1.2 : 1.45), pace];
+    return [dir, 0];
   }
-  /** Quick ones jump out of the line of fire. Shy ones jump away from you. */
+  /** Quick ones jump aside, out of the line of fire. */
   evade(dt, d) {
     const p = G.player,
       n = p.now;
@@ -1560,9 +1573,8 @@ export class Foe {
     let hop = null;
     if (this.def.evade && n && n !== this.sawN) {
       this.sawN = n;
-      if (Math.abs(angDiff(p.rot, angTo(p, this))) < 0.35 && R() < this.def.evade) hop = angTo(p, this) + this.side * 1.4;
+      if (Math.abs(angDiff(p.rot, angTo(p, this))) < 0.35 && R() < this.def.evade) hop = angTo(p, this) + this.side * 1.7;
     }
-    if (hop == null && this.def.shy && d < 2.6 && R() < dt * 2.5) hop = angTo(p, this) + this.side * R.range(0, 0.7);
     if (hop == null) return;
     const x = this.x + Math.sin(hop) * 2.2,
       z = this.z + Math.cos(hop) * 2.2;

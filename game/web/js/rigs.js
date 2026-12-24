@@ -5,6 +5,7 @@ import { clamp, smooth } from './util.js';
 import { act, add, biped, fallen, floaty, quad } from './moves.js';
 import { matter } from './gfx.js';
 import { outfit, outfitKey } from './outfit.js';
+import { figures } from './figures.js';
 
 const PI = Math.PI;
 // Humanoid skeleton, in metres. Every part hangs from its joint.
@@ -836,6 +837,7 @@ const FOES = {
   },
 };
 
+Object.assign(FOES, figures({ BONES, QBONES, limbs, hound }));
 const BOSSES = {
   stag: {
     four: true,
@@ -1413,6 +1415,10 @@ const SHOTS = {
   spark: (g) => g.sph(0.16, { c: '#80a8ff', glow: 5 }),
   gold: (g) => g.sph(0.2, { c: '#ffb84a', glow: 4 }),
   green: (g) => g.sph(0.17, { c: '#50ff90', glow: 3.5 }),
+  web: (g) => {
+    g.sph(0.16, { c: '#e8ecf0', glow: 0.7, j: 0.05 });
+    for (let i = 0; i < 5; i++) g.box(0.02, 0.02, 0.5, { r: [i * 0.6, i * 1.3, 0], c: '#f4f8ff', glow: 0.8 });
+  },
   venom: (g) => g.sph(0.17, { c: '#b0f040', glow: 2.5 }),
   skull: (g) => {
     g.sph(0.17, { c: '#d8c8f8', glow: 0.8 }).box(0.16, 0.09, 0.12, { p: [0, -0.14, 0.06], c: '#a090c8', glow: 0.5 });
