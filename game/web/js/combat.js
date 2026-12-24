@@ -262,6 +262,17 @@ export function wisp(x, z, mult) {
   shoot({ rig: 'skull', scale: 0.7, x, z, rot: h, v: 7, r: 0.4, life: 4, home: 6, type: 'shadow', dmg: () => roll(mult, 'shadow'), trail: 'shadow' });
 }
 
+/** Where somebody will be in so many seconds if they keep going the way they go.
+ * k: how far whoever takes aim thinks ahead, 0 to 1. A roll counts as a run, so that
+ * nobody aims far past it. */
+export function ahead(t, time, k = 1) {
+  const vx = t.vx || 0,
+    vz = t.vz || 0,
+    v = Math.hypot(vx, vz),
+    q = v > 0.5 ? k * Math.min(time, 1.3) * Math.min(1, 7 / v) : 0;
+  return { x: t.x + vx * q, z: t.z + vz * q };
+}
+
 // Damage to the player and minions ----------------------------------------------
 export function strike(t, dmg, type, src, o = {}) {
   if (t === G.player) return t.struck(dmg, type, src, o);
@@ -306,6 +317,18 @@ export function warn(shape, time, fn, src) {
       w.rot = shape.rot = src.rot + turn;
       w.x = shape.x = src.x + Math.sin(src.rot + side) * d;
       w.z = shape.z = src.z + Math.cos(src.rot + side) * d;
+    };
+  } else if (shape.track) {
+    // A boss follows you with its weapon as well, for the first part of the blow.
+    w.sync = () => {
+      if (src.gone || src.stun > 0) return;
+      const left = time - w.t,
+        to = angTo(src, ahead(G.player, left + (shape.fly || 0), 0.8));
+      if (w.t < time * 0.62) shape.rot = turnTo(shape.rot, to, 4.2 * Math.min(0.05, w.t - (w.was || 0)));
+      w.was = w.t;
+      w.rot = src.rot = shape.rot;
+      w.x = shape.x = src.x;
+      w.z = shape.z = src.z;
     };
   }
   // A boss shows its own blows with its body: sparks while it winds up, a glint when it is about to land.

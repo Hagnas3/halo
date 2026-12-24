@@ -23,6 +23,7 @@ export class Player {
       scale: 1,
       flash: 0,
       ghost: 0,
+      rolls: 2,
       lock: 0,
       cds: {},
       buffs: {},
@@ -142,15 +143,16 @@ export class Player {
     return { x: this.x + (a.x - this.x) * k, z: this.z + (a.z - this.z) * k, dist: Math.min(d, m) };
   }
   roll() {
-    if (this.dead || this.lock > 0 || this.dash || this.rollT > 0 || this.rollCd > 0) return;
+    if (this.dead || this.lock > 0 || this.dash || this.rollT > 0 || this.rollCd > 0 || this.rolls < 1) return;
     const i = G.input,
       m = Math.hypot(i.mx, i.mz);
     this.now = null;
     this.act = null;
     this.rollRot = m > 0.1 ? Math.atan2(i.mx, i.mz) : this.rot;
     this.rollT = 0.4;
-    this.rollCd = 0.72;
-    this.ghost = Math.max(this.ghost, 0.34);
+    this.rollCd = 0.6;
+    this.rolls--;
+    this.ghost = Math.max(this.ghost, 0.3);
     this.dodged = true;
     if (this.sheet.f.has('r:dagaz')) this.fromDodge = 2.5;
     this.far = this.sheet.f.has('longroll');
@@ -323,6 +325,8 @@ export class Player {
       if (this[k] > 0) this[k] = Math.max(0, this[k] - dt);
     if (this.boostT > 0 && (this.boostT -= dt) <= 0) this.boost = 1;
     if (!(this.ghost > 0)) this.dodged = false;
+    // Breath for two rolls. It comes back while you do not roll.
+    if (!(this.rollT > 0)) this.rolls = Math.min(2, this.rolls + dt / 1.3);
     this.hp = Math.min(s.life, this.hp + (s.regen + (G.world.type === 'camp' ? s.life * 0.1 : 0)) * dt);
     this.mana = Math.min(s.mana, this.mana + s.manaR * dt);
     if (this.heals > 0) {

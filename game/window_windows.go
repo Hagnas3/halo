@@ -24,6 +24,7 @@ var (
 	dpiAware    = user32.NewProc("SetProcessDpiAwarenessContext")
 	findWindow  = user32.NewProc("FindWindowW")
 	foreground  = user32.NewProc("SetForegroundWindow")
+	allowFront  = user32.NewProc("AllowSetForegroundWindow")
 	showWindow  = user32.NewProc("ShowWindow")
 	isIconic    = user32.NewProc("IsIconic")
 	getStyle    = user32.NewProc("GetWindowLongPtrW")

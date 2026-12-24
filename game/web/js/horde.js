@@ -2,7 +2,7 @@
  * Their figures are in figures.js. foes.js hands over the blows it has made. */
 import { G, R, TAU, angDiff, angTo, clamp, damp } from './util.js';
 import { CRACK, HOOP, LINE } from './fx.js';
-import { after, allies, blast, every, foesIn, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
+import { after, ahead, allies, blast, every, foesIn, inCone, inLine, shoot, strike, warn, warnDisc, zone } from './combat.js';
 
 /** Can no longer finish what it began. */
 const broken = (f) => f.gone || f.stun > 0 || f.frozen > 0;
@@ -149,8 +149,7 @@ export const horde = ({ swipe, charged, burning, spawn, SHIELD }) => ({
             after(0.35 + i * 0.4, () => {
               const t = f.target;
               if (broken(f) || !t) return;
-              const x = t.x + (t.vx || 0) * 0.25,
-                z = t.z + (t.vz || 0) * 0.25;
+              const { x, z } = ahead(t, 0.8, R.range(0.3, 1));
               G.fx.mark({ x, z, r: 1.5, kind: CRACK, life: 1.1, c: '#80c040' });
               for (let k = 0; k < 3; k++) after(k * 0.2, () => G.fx.chunk(x, 0.1, z, '#3c3020', 2, 2, 0.5));
               warnDisc(x, z, 1.25, 0.8, f.dmg, 'phys', null, {

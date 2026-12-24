@@ -1,6 +1,6 @@
 import { G, R, TAU, angDiff, angTo, clamp, col, damp, dist, turnTo, lerp } from './util.js';
 import { CONE, CRACK, DISC, FROST, HUE, LAVA, LINE, POISON, RUNE } from './fx.js';
-import { after, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, strike, warn, warnDisc, zone } from './combat.js';
+import { after, ahead, allies, blast, every, foesIn, hurt, inCone, inLine, nearest, roll, shoot, strike, warn, warnDisc, zone } from './combat.js';
 import { GLOW } from './particles.js';
 import { foeDmg, foeLife } from './data.js';
 import { motion } from './moves.js';
@@ -23,14 +23,14 @@ export const Turns = {
     if (this.list.has(f)) return true;
     if (G.time < this.next && f.elite !== 2) return false;
     const l = f.lvl,
-      max = kind === 'close' ? (l < 9 ? 1 : 2) : kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
+      max = kind === 'close' ? (l < 5 ? 1 : 2) : kind === 'far' ? (l < 9 ? 1 : l < 22 ? 2 : 3) : l < 5 ? 2 : l < 18 ? 3 : 4;
     let n = 0;
     for (const o of this.list) if (o.turnKind === kind) n++;
     if (n >= max && f.elite !== 2) return false;
     f.turnKind = kind;
     f.turnTill = G.time + 5;
     this.list.add(f);
-    this.next = G.time + R.range(0.2, 0.75);
+    this.next = G.time + R.range(0.12, 0.5);
     return true;
   },
   /** A charged blow: one at a time, with a pause after it. */
@@ -44,11 +44,13 @@ export const Turns = {
 const fwd = (f, d) => ({ x: f.x + Math.sin(f.rot) * d, z: f.z + Math.cos(f.rot) * d });
 /** Moves that go from the left to the right. */
 const LEFT = new Set(['back', 'clawL']);
-/** n: the move or moves, which follow each other. step: how far it steps into the blow. */
+/** n: the move or moves, which follow each other. step: how far it steps into the blow.
+ * lunge: how far it follows somebody who walks away from the blow. */
 const swipe = (range, half, m, type, o = {}) => ({
   n: o.n || ['clawR', 'clawL'],
   range,
   step: 0.45,
+  lunge: 2,
   wind: 0.5,
   rec: 0.45,
   cd: 1.1,
@@ -144,6 +146,8 @@ const charged = (range, r, type, o = {}) => ({
   wind: 1.45,
   rec: 0.9,
   cd: 9,
+  step: 0.5,
+  lunge: 2.2,
   big: type,
   ...o,
   start(f) {
@@ -566,8 +570,8 @@ export const FOES = {
                 x: f.x,
                 z: f.z,
                 rot: f.rot + i * 0.35,
-                v: 7,
-                home: 1.1,
+                v: 8.5,
+                home: 1.5,
                 r: 0.3,
                 life: 3.2,
                 dmg: f.dmg * 0.7,
@@ -613,12 +617,14 @@ export const FOES = {
       {
         n: 'slam',
         range: 2.6,
+        step: 0.4,
+        lunge: 2,
         wind: 0.85,
         rec: 0.8,
         cd: 2.2,
         start(f) {
           const c = fwd(f, 1.8);
-          warnDisc(c.x, c.z, 2.4, 0.85, f.dmg, 'phys', f, { shake: 0.4 });
+          warnDisc(c.x, c.z, 2.4, this.wind, f.dmg, 'phys', f, { shake: 0.4 });
         },
       },
       {
@@ -684,7 +690,8 @@ export const FOES = {
           after(0.55, () => {
             if (f.gone) return;
             const b = t.rot ?? 0;
-            f.next = G.world.near(t.x - Math.sin(b) * 1.7, t.z - Math.cos(b) * 1.7, 4);
+            const q = ahead(t, 0.5, 0.8);
+            f.next = G.world.near(q.x - Math.sin(b) * 1.5, q.z - Math.cos(b) * 1.5, 4);
             appear(f.next.x, f.next.z, { hue: 'cold', time: 0.4, r: 0.45, off: () => f.gone });
           });
           after(0.95, () => {
@@ -721,8 +728,7 @@ export const FOES = {
         cd: 2.5,
         start(f) {
           const t = f.target,
-            x = t.x + (t.vx || 0) * 0.5,
-            z = t.z + (t.vz || 0) * 0.5;
+            { x, z } = ahead(t, 1.15, R.range(0.3, 1));
           warnDisc(x, z, 1.5, 1.15, f.dmg, 'fire', null, { c: '#ff7020', shake: 0.08, then: () => burning(x, z, 1.3, 2.6, f.dmg * 0.4, f) });
           after(0.5, () => {
             if (!f.gone) arcShot(f, x, z, 0.65, 'ember', 1.7);
@@ -903,8 +909,9 @@ export const FOES = {
         rec: 0.6,
         cd: 2,
         start(f) {
-          const t = f.target,
-            d = Math.min(dist(f, t), 6),
+          const t = ahead(f.target, 0.95, R.range(0.3, 1));
+          f.rot = angTo(f, t);
+          const d = Math.min(dist(f, t), 7),
             c = fwd(f, d),
             r = 1.7 * f.scale;
           warnDisc(c.x, c.z, r, 0.95, f.dmg, 'shadow', f, { shake: 0.1, fixed: true });
@@ -1152,12 +1159,40 @@ export class Foe {
   }
   begin(a) {
     const n = Array.isArray(a.n) ? a.n[(this.blow = (this.blow || 0) + 1) % a.n.length] : a.n;
-    this.at = { a, n, t: 0, len: a.wind + a.rec };
+    // No two blows in the same rhythm: some come early, some are held back.
+    const b = a.step ? { ...a, wind: a.wind * (R() < 0.3 ? R.range(1.2, 1.45) : R.range(0.84, 1.08)) } : a;
+    this.at = {
+      a: b,
+      from: a,
+      n,
+      t: 0,
+      len: b.wind + b.rec,
+      went: 0,
+      v: 0,
+      // Some aim where you are going, some only where you are. The young ones do not think so far.
+      lead: R.range(0, 0.95) * (this.lvl < 4 ? 0.6 : 1),
+    };
     this.play = null;
     this.parryT = 0;
     this.cds.set(a, a.cd * R.range(0.85, 1.3));
     if (this.def.veil) this.fade = 0;
-    a.start(this);
+    b.start(this);
+  }
+  /** Goes after its target while the weapon is up, and leaps the last bit. */
+  press(dt, s, to) {
+    const left = s.a.wind - s.t,
+      u = s.t / s.a.wind,
+      d = dist(this, to) - this.r - (this.target?.r || 0.4) - s.a.range * 0.8,
+      slow = (this.chill > 0 ? 0.6 : 1) * (this.hex > 0 ? 0.75 : 1),
+      step = u > 0.62 ? (s.a.step * this.scale) / (s.a.wind * 0.38) : 0,
+      most = u < 0.35 ? this.speed : s.went < (s.a.near ? 1 : s.a.lunge) ? 8.5 : 0;
+    let v = u < 1 && d > 0 ? clamp(d / Math.max(left, 0.08), 0, most) * slow : 0;
+    if (u < 1 && dist(this, this.target) - this.r - this.target.r > 0.2) v = Math.max(v, step);
+    s.v = u < 1 ? damp(s.v, v, 18, dt) : 0;
+    s.went += s.v * dt;
+    this.lunge = clamp(s.v / 5);
+    this.x += Math.sin(this.rot) * s.v * dt;
+    this.z += Math.cos(this.rot) * s.v * dt;
   }
   /** Walks. Bodies have weight: they take a moment to get going, and to stop. */
   drive(dir, k, dt) {
@@ -1366,10 +1401,11 @@ export class Foe {
     }
     if (this.at) {
       const s = this.at,
-        lock = s.a.wind * 0.62;
+        lock = s.a.wind * (s.a.big ? 0.66 : 0.72),
+        to = ahead(t, Math.max(0, s.a.wind - s.t) + (s.a.step ? 0 : d / (s.a.fly || 17)), s.lead);
       s.t += dt;
       // Turns with its target at first, then commits. A glint marks that moment.
-      if (s.t < lock) this.steer(dir, this.def.slowTurn || 4.5, dt);
+      if (s.t < lock) this.steer(angTo(this, to), (this.def.slowTurn || 4.6) * 1.3, dt);
       else if (!s.lit) {
         s.lit = true;
         G.fx.p.emit({ p: [this.x, this.top * 0.92, this.z], life: 0.2, s0: 0.5 * this.scale, s1: 0.1, c0: col('#fff0d0', 0.9), k: 6, spin: 4 });
@@ -1378,26 +1414,21 @@ export class Foe {
         this.gather = s.t / s.a.wind;
         if (R() < dt * 26) G.fx.motes(this.x, 1.1 * this.scale, this.z, 1.5, 1, s.a.big === 'phys' ? 'fire' : s.a.big);
       } else this.gather = 0;
-      // A step into the blow.
-      if (s.a.step && s.t > s.a.wind * 0.62 && s.t < s.a.wind && d > 0.2) {
-        const v = (s.a.step * this.scale) / (s.a.wind * 0.38);
-        this.x += Math.sin(this.rot) * v * dt;
-        this.z += Math.cos(this.rot) * v * dt;
-      }
+      if (s.a.step) this.press(dt, s, to);
       this.act = { n: s.n, t: s.t < s.a.wind ? (0.5 * s.t) / s.a.wind : 0.5 + (0.5 * (s.t - s.a.wind)) / s.a.rec };
       if (s.t >= s.len) {
         this.at = null;
         this.act = null;
-        if (s.a.chain && !s.again && d < s.a.range + 1 && R() < s.a.chain) {
-          this.begin(s.a);
-          this.at.again = true;
+        if (s.a.chain && (s.again || 0) < (this.lvl < 10 ? 1 : 2) && d < s.a.range + 2.6 && R() < s.a.chain) {
+          this.begin(s.from);
+          this.at.again = (s.again || 0) + 1;
           return;
         }
         this.rest(q);
       }
       return;
     }
-    this.gather = 0;
+    this.gather = this.lunge = 0;
     if (this.def.think) {
       this.def.think(this, dt, t, d);
       return;
@@ -1420,7 +1451,7 @@ export class Foe {
     const mine = def.free || !me || def.keep || this.turnT > 0;
     if (!mine && this.wait <= 0 && see && d < 8.5 && (Turns.ask(this) || (d < 1.8 && Turns.ask(this, 'close')))) this.turnT = 4;
     if ((mine || this.turnT > 0) && (this.wait <= 0 || this.turnT > 0) && d < 14 && see && faced) {
-      const l = this.attacks.filter((a) => d < a.range && d >= (a.min || 0) && !(this.cds.get(a) > 0));
+      const l = this.attacks.filter((a) => d < a.range + (a.step && !a.near ? 1.4 : 0) && d >= (a.min || 0) && !(this.cds.get(a) > 0));
       if (l.length && (!me || !def.keep || Turns.ask(this, 'far'))) {
         const near = l.find((a) => a.near);
         if (near) return this.begin(near);
@@ -1431,7 +1462,7 @@ export class Foe {
       }
       if (def.keep) this.wait = 0.2;
     }
-    let go = see ? dir : G.world.way2player(this),
+    let go = see ? (this.turnT > 0 ? angTo(this, ahead(t, 0.5)) : dir) : G.world.way2player(this),
       k = 1;
     if (go == null) {
       this.steer(dir, 5, dt);
@@ -1444,6 +1475,8 @@ export class Foe {
       k = def.runs && d > 1.2 ? 0.75 : 0;
     } else if (me && see && !def.free && !(this.turnT > 0)) [go, k] = this.stalk(dt, d, dir);
     else if (d < 0.35) k = 0;
+    // Whose turn it is comes at a run.
+    else if (this.turnT > 0 && d > 1.5) k = def.runs ? 1.1 : 1.4;
     if (def.veil) this.fade = damp(this.fade || 0, this.turnT > 0 || !me || d > 11 ? 0 : def.veil, 5, dt);
     const still = k < 0.05;
     let sx = still ? 0 : Math.sin(go),
@@ -1517,7 +1550,7 @@ export class Foe {
     Turns.list.delete(this);
     this.turnT = 0;
     this.backT = R.range(0.3, 1);
-    this.wait = (this.def.keep ? R.range(0.5, 1.4) : R.range(0.7, 2.2)) / q;
+    this.wait = (this.def.keep ? R.range(0.4, 1.2) : R.range(0.5, 1.7)) / q;
   }
   /** How near it wants to be while it waits. Everybody has an idea of their own:
    * most come close, some hang back, and it changes over time. */

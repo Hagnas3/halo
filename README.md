@@ -31,21 +31,22 @@ The Android app is signed with the debug key of the computer that built it. To u
 
 ## Releasing an update
 
-1. Raise the version in `app/pubspec.yaml` (both numbers), `app/lib/version.dart` and `host/version.go`.
+1. Raise the version in `app/pubspec.yaml` (both numbers), `app/lib/version.dart`, `host/version.go` and `game/version.go`.
 2. Build the APK with the same signing key as before, or phones will refuse it.
 3. Run `./publish.sh`. It puts the APK and its checksum on the `updates` branch, where **Settings > Check for updates** finds them. That branch only ever holds the newest version.
 4. Push to `main`. GitHub tests and builds the Windows app and puts it on the `updates-windows` branch, where the desktop app finds it the same way.
 
 ## The game
 
-Gravelight is an action RPG for the PC: four classes, one shared skill tree, five lands with a boss each, and an endless mode after them. It is a program of its own, `halo-game.exe`, which Halo only opens. The game is plain JavaScript with [three.js](https://threejs.org) in `game/web`, and a small Go program puts it in a window (WebView2) and writes the save.
+Gravelight is an action RPG for the PC: four classes, one shared skill tree, five lands with a boss each, and an endless mode after them. It is a program of its own, `Gravelight.exe`, which Halo only opens. The game is plain JavaScript with [three.js](https://threejs.org) in `game/web`, and a small Go program puts it in a window (WebView2) and writes the save.
 
+- **Without Halo:** the first time Halo opens the game, it installs itself in `%LOCALAPPDATA%\Programs\Gravelight` with an entry in the Start menu, and it can be removed in the Windows settings under Apps. When a newer Halo brings a newer game, it is taken over at the next start, from wherever that is (`install.go`). On a PC without Halo, download [Gravelight.exe](https://github.com/Hagnas3/halo/raw/updates-windows/Gravelight.exe) and open it. It runs from any folder and installs nothing, and it does not update itself.
 - **Work on it:** run `go run . -dev web` in `game/` and open the address it prints. Changes show after a reload, without a build.
 - **Saves** are in `%APPDATA%\Gravelight\save.json`, with the version before it in `save.json.bak`. Updating or removing Halo leaves them alone.
-- **Models, effects and sounds** are made in code. The pixel look is an effect over the whole picture (`gfx.js`), and items, skills and runes are drawn as text grids in `sprites.js`. The fonts are Jersey 15 and Jacquard 24 (SIL Open Font License), and three.js is under the MIT licence. Both licences are next to the files. How bodies move, hold weapons and block is in `moves.js`, what they carry in `arms.js`. Enemies are in `foes.js` and `horde.js`, their figures in `rigs.js` and `figures.js`. The lands are laid out in `world.js`. Trees, plants, ruins and wagons are in `scenery.js`, and what stands together, the roads and the creeks in `sites.js`.
+- **Models, effects and sounds** are made in code. The pixel look is an effect over the whole picture (`gfx.js`), and items, skills and runes are drawn as text grids in `sprites.js`. The fonts are Jersey 15 and Jacquard 24 (SIL Open Font License), and three.js is under the MIT licence. Both licences are next to the files. How bodies move, hold weapons and block is in `moves.js`, what they carry in `arms.js`. Enemies are in `foes.js` and `horde.js`, their figures in `rigs.js` and `figures.js`. How a character's gear is compared is in `worth.js`. The lands are laid out in `world.js`. Trees, plants, ruins and wagons are in `scenery.js`, and what stands together, the roads and the creeks in `sites.js`.
 - **Phone:** controls go through `G.input` in `game.js`, so touch controls can be added there.
 
-To remove the game and keep everything else, delete `game/`, `app/lib/ui/game.dart` and its lines in `app/lib/sections.dart` and `app/lib/shell.dart`, the two game steps and `game/halo-game.exe` in `.github/workflows/windows.yml`, and the game's lines in `build.ps1`. Halo 1.7.0 (commit `586fe6a`) is the last version without it.
+To remove the game and keep everything else, delete `game/`, `app/lib/ui/game.dart` and its lines in `app/lib/sections.dart` and `app/lib/shell.dart`, the three game steps and both copies of `game/Gravelight.exe` in `.github/workflows/windows.yml`, and the game's lines in `build.ps1`. Halo 1.7.0 (commit `586fe6a`) is the last version without it.
 
 ## Turning the PC on
 

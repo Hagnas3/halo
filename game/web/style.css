@@ -872,6 +872,61 @@ form input::placeholder {
   height: 9px;
   background: var(--lamp);
 }
+/* Better than what is worn. The best of its kind is the bright one. */
+.cell .up {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  width: 21px;
+  height: 18px;
+  background: #0d0b09;
+}
+.cell .up::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  background: color-mix(in srgb, var(--good) 62%, #14100c);
+  clip-path: polygon(
+    40% 0,
+    60% 0,
+    60% 25%,
+    80% 25%,
+    80% 50%,
+    100% 50%,
+    100% 75%,
+    60% 75%,
+    60% 100%,
+    40% 100%,
+    40% 75%,
+    0 75%,
+    0 50%,
+    20% 50%,
+    20% 25%,
+    40% 25%
+  );
+}
+.cell .up.top::after {
+  background: var(--good);
+}
+.cell.arm .up {
+  display: none;
+}
+.verdict {
+  margin-top: 10px;
+  padding: 6px 10px 7px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-left: 3px solid;
+}
+.verdict.even {
+  color: var(--lamp);
+}
+.verdict p {
+  color: var(--dim);
+}
+.got small {
+  display: block;
+  line-height: 1;
+}
 .cell.arm::before {
   box-shadow: inset 0 0 0 3px #e0503c;
   background: #2a0806;

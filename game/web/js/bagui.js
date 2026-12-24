@@ -3,6 +3,7 @@ import * as T from '../lib/three.js';
 import { G, dampAng, el, esc, fmt } from './util.js';
 import { Rigs } from './rigs.js';
 import { statIcon, statRow } from './staticons.js';
+import { best, better } from './worth.js';
 import {
   BAG,
   CLASSES,
@@ -114,14 +115,14 @@ export function openBag(ui, mode) {
     title = { smith: 'Orla, the smith', gems: 'Dvalin, the gem cutter' }[mode] || 'Gear',
     side = (l) => l.map((s) => `<div class="wear" data-s="${s}"></div>`).join(''),
     e = ui.layer(
-      `<div class="panel wide gear${mode ? ' forging' : ''}"><header><h2>${title}</h2><p class="dim em"></p></header><img class="band" alt="" src="${band(9, 50, '#a08548')}"><div class="cols"><section class="me"><div class="body"><div>${side(['helm', 'weapon', 'gloves', 'boots'])}</div><div class="stand"><canvas class="lines"></canvas><canvas class="doll"></canvas><small class="dim try"></small></div><div>${side(['amulet', 'chest', 'ring'])}</div></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button></div><p class="dim how"></p></section>${mode ? '<section class="forge"></section>' : ''}</div></div>`,
+      `<div class="panel wide gear${mode ? ' forging' : ''}"><header><h2>${title}</h2><p class="dim em"></p></header><img class="band" alt="" src="${band(9, 50, '#a08548')}"><div class="cols"><section class="me"><div class="body"><div>${side(['helm', 'weapon', 'gloves', 'boots'])}</div><div class="stand"><canvas class="lines"></canvas><canvas class="doll"></canvas><small class="dim try"></small></div><div>${side(['amulet', 'chest', 'ring'])}</div></div><div class="stats"></div></section><section><div class="grid"></div><div class="row tools"><button class="btn small" data-j="0">Salvage common</button><button class="btn small" data-j="1">Salvage common and magic</button><button class="btn small quiet" data-sort>Sort</button><button class="btn small" data-best></button></div><p class="dim how"></p></section>${mode ? '<section class="forge"></section>' : ''}</div></div>`,
     );
   ui.x($('.panel', e));
   $('.how', e).textContent =
     {
       smith: 'Click an item to work on it, then a rune to engrave it.',
       gems: 'Click an item to work on it, then a gem to set it.',
-    }[mode] || 'Click to wear. Right-click twice to salvage for embers.';
+    }[mode] || 'Click to wear. Right-click twice to salvage for embers. A green arrow marks what is better for you than what you wear.';
   const doll = (ui.doll = new Doll($('.doll', e))),
     look = (it) => {
       const can = it && (!it.cls || it.cls === c.cls) && c.eq[it.slot] !== it;
@@ -152,7 +153,11 @@ export function openBag(ui, mode) {
     const b = el(
       'button',
       'cell' + (it ? '' : ' empty') + (it?.fresh ? ' fresh' : '') + (it && it === sel ? ' on' : '') + (it?.cls && it.cls !== c.cls ? ' off' : ''),
-      it ? itemIcon(it) : slot ? emptyIcon(slot, c.cls) : '',
+      it
+        ? itemIcon(it) + (!slot && better(it, c) ? `<i class="up${top[it.slot] === it ? ' top' : ''}"></i>` : '')
+        : slot
+          ? emptyIcon(slot, c.cls)
+          : '',
     );
     if (it) {
       b.style.setProperty('--hue', RARITY[it.rar].c);
@@ -353,8 +358,14 @@ export function openBag(ui, mode) {
     f.append(box);
   };
 
+  let top = {};
   const draw = () => {
     arm = null;
+    top = best(c);
+    const wear = $('[data-best]', e),
+      n = Object.keys(top).length;
+    wear.hidden = !!mode || !n;
+    wear.textContent = `Wear the best (${n})`;
     $('.em', e).textContent = `${fmt(c.embers)} embers`;
     for (const s in SLOTS) {
       const d = $(`[data-s=${s}]`, e),
@@ -469,6 +480,16 @@ export function openBag(ui, mode) {
         draw();
       }),
   );
+  $('[data-best]', e).onclick = () => {
+    // One after the other, because each piece changes what the next is worth.
+    for (let i = 0; i < 12; i++) {
+      const [it] = Object.values(best(c));
+      if (!it || !G.game.equip(it, true)) break;
+    }
+    G.audio.ui(1);
+    ui.hint();
+    draw();
+  };
   $('[data-sort]', e).onclick = () => {
     sortBag(c);
     draw();
